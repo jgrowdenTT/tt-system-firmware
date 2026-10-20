@@ -20,3 +20,6 @@ elseif(CONFIG_SOC_TT_QUASAR_SMC)
 else()
     message(FATAL_ERROR "BL1 app is only supported on keraunos_smc, mimir_smc, or quasar_smc")
 endif()
+
+# Mimir chip init and the boot checkpoints around the GDDR memc bring-up
+target_sources_ifdef(CONFIG_MEMC_TT_MIMIR app PRIVATE chip_init_m.c)
