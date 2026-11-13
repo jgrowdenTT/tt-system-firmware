@@ -64,6 +64,12 @@
 };
 
 &{/soc} {
+	d2d2: d2d@10600000 {
+		compatible = "tenstorrent,grendel-d2d";
+		reg = <0x0 0x10600000 0x0 0x00180158>;
+		status = "okay";
+	};
+
 	host_boot_state: scratch-reg@c0010160 {
 		/* SCRATCH[12] */
 		compatible = "tenstorrent,scratch-reg";
