@@ -10,5 +10,5 @@ tests:
     # The register accessors are faked, so the test does not touch the filter hardware.
     tags:
       - drivers
-      - smoke
+      - ttsim
     harness: ztest
