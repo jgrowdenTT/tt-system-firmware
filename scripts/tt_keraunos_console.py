@@ -68,6 +68,13 @@ def main():
         "chiplet publishes its VUART.",
     )
     ap.add_argument(
+        "--no-coverage",
+        action="store_true",
+        help="do not run keraunos_cov_dump. By default it runs for every chiplet shown and merges "
+        "the out-of-band gcov dump (published through the coverage-handoff scratch register, not "
+        "the VUART) into the output as Zephyr console-format gcov text.",
+    )
+    ap.add_argument(
         "--pass-scratch",
         metavar="TARGET",
         help="poll TARGET's SCRATCH_0 for the test_pass() token (0xacafaca1) and, once seen, print "
@@ -118,6 +125,20 @@ def main():
             p.stdout.close()  # procs keeps the Popen alive, so close the pipe or the fds leak on every retry
             stop.wait(0.1)
 
+    cov_tool = os.path.join(args.tools_dir, "keraunos_cov_dump")
+
+    def coverage(target):
+        # The reader exits on a bad or stale batch (it releases the register first), so restart it.
+        while not stop.is_set():
+            p = subprocess.Popen(
+                [cov_tool, target, args.device_id], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            )
+            procs.append(p)
+            pump(p)
+            p.wait()
+            p.stdout.close()
+            stop.wait(0.1)
+
     def watch_pass_token(target):
         while not stop.is_set():
             res = subprocess.run(
@@ -142,6 +163,9 @@ def main():
     wait_for_pty_open(args.start_delay)
     for tgt in args.also:
         threading.Thread(target=secondary, args=(tgt,), daemon=True).start()
+    if not args.no_coverage and os.access(cov_tool, os.X_OK):
+        for tgt in [args.target, *args.also]:
+            threading.Thread(target=coverage, args=(tgt,), daemon=True).start()
     if args.pass_scratch:
         threading.Thread(target=watch_pass_token, args=(args.pass_scratch,), daemon=True).start()
 
