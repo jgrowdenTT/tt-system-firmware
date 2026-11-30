@@ -11,11 +11,13 @@ description: |
 
   The CPU control register and the Rocket SRAM both live at fixed offsets
   inside the tile's register map, so a single reg entry describes the tile and
-  the driver derives the rest.
+  the driver derives the rest. A Quasar tile is not in the SMU's address map:
+  it is described by smn-coord instead, and reached over SMN at the same
+  tile-local offsets.
 
   Chiplets differ in tile count and base address (Mimir has two, Keraunos has
-  five), so these nodes belong in chiplet-specific devicetree rather than the
-  shared Grendel SoC include.
+  five, Quasar has 24), so these nodes belong in chiplet-specific devicetree
+  rather than the shared Grendel SoC include.
 
 compatible: "tenstorrent,grendel-d2d"
 
@@ -23,7 +25,18 @@ include: base.yaml
 
 properties:
   reg:
-    required: true
+    required: false
+    description: |
+      The tile's MMIO window, on Mimir and Keraunos. Required there.
+
+  smn-coord:
+    type: array
+    required: false
+    description: |
+      Physical <x y> of the tile on a Quasar, whose SMU reaches it by SMN
+      unicast (the NOC cannot reach a D2D tile's registers). Required on
+      Quasar, where the tile's subsystem resets are SMN_SLV_TILE_RESET's
+      d2d_reset_n field rather than a strap block.
 
   dmas:
     type: phandle-array
