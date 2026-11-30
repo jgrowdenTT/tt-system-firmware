@@ -59,13 +59,18 @@ static uint32_t ready_pair(void)
 		     tt_d2d_link_up(DEVICE_DT_GET(node_id))),                                      \
 		    ())
 
-/* Every link this die brought up in driver init (load-staged-fw) trained. */
+/*
+ * Every link this die brought up in driver init (load-staged-fw) trained. A die with no D2D tiles
+ * described has no way to reach Keraunos at all.
+ */
 static bool d2d_links_trained(void)
 {
-#if !DT_HAS_COMPAT_STATUS_OKAY(tenstorrent_grendel_d2d)
-	LOG_WRN("No D2D tiles are described for this die");
-#endif
+#if DT_HAS_COMPAT_STATUS_OKAY(tenstorrent_grendel_d2d)
 	return true DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_TILE_UP);
+#else
+	LOG_ERR("No D2D tiles are described for this die");
+	return false;
+#endif
 }
 
 /* Ping Keraunos that this chiplet is up in MIS boot, on its own outbound channel */
