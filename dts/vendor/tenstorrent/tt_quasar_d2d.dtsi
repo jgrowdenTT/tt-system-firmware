@@ -1,0 +1,212 @@
+/*
+ * Copyright (c) 2026 Tenstorrent AI ULC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * Quasar carries 24 D2D tiles on the edges of its 10x6 grid, the SMU at (0, 0).
+ * d2d<i> is D2D index i (quasar_pkg::getD2dId, and the endpoint table's D2D
+ * 288 + i): BOW_WEST[0..3] up the west edge, BOW_NORTH[0..7] east along the
+ * north edge, BOW_EAST[0..3] down the east edge and BOW_SOUTH[0..7] west along
+ * the south edge. smn-coord is the physical (x, y); the SMU reaches a D2D tile
+ * only over SMN, since the NOC cannot reach its registers.
+ *
+ * The D2D APB clock is 250 MHz on Quasar (quasar_d2d_fw_load_test.py).
+ */
+
+/ {
+	soc {
+		/* BOW_WEST[0] */
+		d2d0: d2d-0 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <0 1>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_WEST[1] */
+		d2d1: d2d-1 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <0 2>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_WEST[2] */
+		d2d2: d2d-2 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <0 3>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_WEST[3] */
+		d2d3: d2d-3 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <0 4>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[0] */
+		d2d4: d2d-4 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <1 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[1] */
+		d2d5: d2d-5 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <2 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[2] */
+		d2d6: d2d-6 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <3 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[3] */
+		d2d7: d2d-7 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <4 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[4] */
+		d2d8: d2d-8 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <5 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[5] */
+		d2d9: d2d-9 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <6 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[6] */
+		d2d10: d2d-10 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <7 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_NORTH[7] */
+		d2d11: d2d-11 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <8 5>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_EAST[0] */
+		d2d12: d2d-12 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <9 4>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_EAST[1] */
+		d2d13: d2d-13 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <9 3>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_EAST[2] */
+		d2d14: d2d-14 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <9 2>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_EAST[3] */
+		d2d15: d2d-15 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <9 1>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[0] */
+		d2d16: d2d-16 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <8 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[1] */
+		d2d17: d2d-17 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <7 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[2] */
+		d2d18: d2d-18 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <6 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[3] */
+		d2d19: d2d-19 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <5 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[4] */
+		d2d20: d2d-20 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <4 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[5] */
+		d2d21: d2d-21 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <3 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[6] */
+		d2d22: d2d-22 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <2 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+
+		/* BOW_SOUTH[7] */
+		d2d23: d2d-23 {
+			compatible = "tenstorrent,grendel-d2d";
+			smn-coord = <1 0>;
+			apb-clk-period-ps = <4000>;
+			status = "disabled";
+		};
+	};
+};

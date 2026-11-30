@@ -5,6 +5,8 @@ config TT_D2D
 	bool "Tenstorrent Grendel D2D firmware loader"
 	default y
 	depends on DT_HAS_TENSTORRENT_GRENDEL_D2D_ENABLED
+	# Quasar tiles are reached over SMN, through the Sival SDK's SMN API
+	select TT_GR_SMC if SOC_TT_QUASAR_SMC
 	help
 	  Enable the die-to-die (D2D) firmware loader for Tenstorrent Grendel.
 	  The driver writes a firmware image into a D2D tile's Rocket SRAM,
@@ -31,7 +33,7 @@ config TT_D2D_LINK_WAIT_PRIO
 
 config TT_D2D_LINK_TIMEOUT_MS
 	int "Time to wait for a D2D link to train, in milliseconds"
-	default 5000
+	default 10000
 	help
 	  How long a die waits for one of its D2D links to train after starting
 	  its end: in driver init for a load-staged-fw tile, and in the chiplet
