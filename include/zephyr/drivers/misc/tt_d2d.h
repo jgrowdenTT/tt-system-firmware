@@ -83,4 +83,15 @@ int tt_d2d_wait_link(const struct device *dev, k_timeout_t timeout);
  */
 uint32_t tt_d2d_progress_code(const struct device *dev);
 
+/**
+ * @brief Whether a load-staged-fw tile's link came up during driver init.
+ *
+ * @param dev D2D tile device
+ *
+ * @return true if the link trained, or if this chiplet instance has no die on
+ *         the far side of the tile (see the instances property); false if it
+ *         did not train, or the tile is not load-staged-fw
+ */
+bool tt_d2d_link_up(const struct device *dev);
+
 #endif /* ZEPHYR_INCLUDE_DRIVERS_MISC_TT_D2D_H_ */

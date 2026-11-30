@@ -17,9 +17,25 @@ config TT_D2D_INIT_PRIO
 	int
 	default 75
 	help
-	  Initialization priority of the D2D driver. Nothing is touched at init
-	  time, so this only has to leave the device available before any
-	  application code that loads firmware into it.
+	  Initialization priority of the D2D driver. Only a tile with
+	  load-staged-fw touches hardware at init time; any other only has to be
+	  available before the code that loads firmware into it.
+
+config TT_D2D_LINK_WAIT_PRIO
+	int
+	default 76
+	help
+	  Initialization priority at which the load-staged-fw tiles are brought
+	  up: upstream tiles first, trained, then the rest. Must be higher than
+	  TT_D2D_INIT_PRIO, so that every tile of the die has initialised first.
+
+config TT_D2D_LINK_TIMEOUT_MS
+	int "Time to wait for a D2D link to train, in milliseconds"
+	default 5000
+	help
+	  How long a die waits for one of its D2D links to train after starting
+	  its end: in driver init for a load-staged-fw tile, and in the chiplet
+	  remote boot driver on the primary die.
 
 config TT_D2D_VERIFY_LOAD
 	bool "Read back the image after loading"
