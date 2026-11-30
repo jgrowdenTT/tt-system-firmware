@@ -22,6 +22,15 @@ properties:
       Mailbox that receives the remotes' ready pings. Each remote's ping lands on the
       inbound channel TT_CHIPLET_READY_IN(ready-pair) of this mailbox.
 
+  d2ds:
+    type: phandles
+    required: false
+    description: |
+      This die's ends of the D2D links to the remotes (tenstorrent,grendel-d2d).
+      The driver loads the D2D FW into each and releases its Rocket before
+      booting any remote, then waits for every one to train once the remotes
+      are loaded and started, before anything crosses D2D.
+
   d2d-fw-toc-index:
     type: int
     default: 2
