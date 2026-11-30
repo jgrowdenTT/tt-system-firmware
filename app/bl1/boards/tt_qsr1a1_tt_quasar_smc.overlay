@@ -16,6 +16,75 @@
 	init-metadata;
 };
 
+/* QSR1A1: q0.BOW_EAST[0..3] (d2d12-15) face Keraunos D2D4..1, the way toward Keraunos, so they
+ * are upstream and train before the rest start. BOW_NORTH[2,3] (d2d6, d2d7) face m0, BOW_NORTH[6,7]
+ * (d2d10, d2d11) m1, BOW_SOUTH[2,3] (d2d18, d2d19) m2 and BOW_SOUTH[6,7] (d2d22, d2d23) m3. Each
+ * loads the D2D FW Keraunos staged and trains in driver init.
+ */
+&d2d12 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d13 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d14 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d15 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d6 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d7 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d10 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d11 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d18 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d19 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d22 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d23 {
+	status = "okay";
+	load-staged-fw;
+};
+
 &{/soc} {
 	/* Quasar SPA view of Keraunos' mbox0 */
 	k_mbox: mbox@1202018000 {
