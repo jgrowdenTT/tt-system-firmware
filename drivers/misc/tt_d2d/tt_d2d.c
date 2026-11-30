@@ -22,7 +22,12 @@ LOG_MODULE_REGISTER(tt_d2d, CONFIG_TT_D2D_LOG_LEVEL);
 #include "tt_grendel_shim.h"
 #endif
 
+#include <zephyr/drivers/misc/tt_bundle_loader.h>
 #include <zephyr/drivers/misc/tt_d2d.h>
+
+#ifdef CONFIG_TT_GR_SMC
+#include <tenstorrent/gr_smc.h>
+#endif
 
 #define DT_DRV_COMPAT tenstorrent_grendel_d2d
 
@@ -147,6 +152,16 @@ struct tt_d2d_config {
 	bool bypass_phy;
 	bool bypass_vreg;
 	bool disable_sideband;
+	bool load_staged_fw;
+	bool upstream;
+	const uint32_t *instances; /* NULL: every instance uses this tile */
+	size_t num_instances;
+};
+
+struct tt_d2d_data {
+	bool used;    /* load-staged-fw: this instance has a die on the far side */
+	bool started; /* load-staged-fw: this end was loaded and released */
+	bool link_up; /* load-staged-fw: trained, or no die on the far side here */
 };
 
 static inline uintptr_t tt_d2d_sram(const struct tt_d2d_config *config)
@@ -454,14 +469,77 @@ int tt_d2d_wait_link(const struct device *dev, k_timeout_t timeout)
 	return -ETIMEDOUT;
 }
 
+/* Whether this chiplet instance has a die on the far side of the tile. */
+static bool tt_d2d_used_here(const struct tt_d2d_config *config)
+{
+	if (config->instances == NULL) {
+		return true;
+	}
+
+#ifdef CONFIG_TT_GR_SMC
+	uint8_t instance = gr_smc_get_chipid().instance;
+
+	for (size_t i = 0; i < config->num_instances; i++) {
+		if (config->instances[i] == instance) {
+			return true;
+		}
+	}
+#endif
+
+	return false;
+}
+
+/*
+ * Remote-die end of a link (load-staged-fw): the primary die has already
+ * OCCP-written the image, behind a little-endian length header, to
+ * TT_D2D_OCCP_STAGE_ADDR and started its own end. Load it and release the
+ * Rocket.
+ */
+static int tt_d2d_bring_up_staged(const struct device *dev)
+{
+	struct tt_d2d_data *data = dev->data;
+	uint32_t img_size = sys_le32_to_cpu(sys_read32(TT_D2D_OCCP_STAGE_ADDR));
+	int ret;
+
+	LOG_INF("%s: loading staged D2D FW (%u bytes)", dev->name, img_size);
+
+	ret = tt_d2d_reset_release(dev);
+	if (ret != 0) {
+		return ret;
+	}
+
+	ret = tt_d2d_load_fw(dev, (const uint8_t *)(TT_D2D_OCCP_STAGE_ADDR + TT_D2D_FW_HEADER_SIZE),
+			     img_size);
+	if (ret != 0) {
+		LOG_ERR("%s: loading the staged D2D FW failed: %d", dev->name, ret);
+		return ret;
+	}
+
+	ret = tt_d2d_start(dev);
+	if (ret != 0) {
+		return ret;
+	}
+
+	data->started = true;
+
+	return 0;
+}
+
+bool tt_d2d_link_up(const struct device *dev)
+{
+	const struct tt_d2d_data *data = dev->data;
+
+	return data->link_up;
+}
+
 static int tt_d2d_init(const struct device *dev)
 {
 	const struct tt_d2d_config *config = dev->config;
 
 	/*
-	 * No hardware is touched here. Reset release has to be ordered against
-	 * the CCE clock switch, which this driver knows nothing about, so it is
-	 * left to the caller.
+	 * Without load-staged-fw no hardware is touched here: reset release has
+	 * to be ordered against the CCE clock switch, which this driver knows
+	 * nothing about, so it is left to the caller.
 	 */
 	if (config->sram_size < TT_D2D_SRAM_USED_END) {
 		LOG_ERR("%s: sram-size 0x%x is too small for the config block and progress code, "
@@ -481,6 +559,18 @@ static int tt_d2d_init(const struct device *dev)
 		return -ENODEV;
 	}
 
+	if (config->load_staged_fw) {
+		struct tt_d2d_data *data = dev->data;
+
+		/* Brought up by tt_d2d_bring_up_staged_links(), once every tile has initialised */
+		data->used = tt_d2d_used_here(config);
+		if (!data->used) {
+			LOG_INF("%s: no die on the far side on this instance, not brought up",
+				dev->name);
+			data->link_up = true;
+		}
+	}
+
 	return 0;
 }
 
@@ -495,7 +585,16 @@ static int tt_d2d_init(const struct device *dev)
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, dmas),                                             \
 		    (DT_INST_DMAS_CELL_BY_IDX(inst, 0, channel)), (0))
 
+#define TT_D2D_INSTANCES(inst)                                                                     \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, instances), (tt_d2d_instances_##inst), (NULL))
+
 #define TT_D2D_INIT(inst)                                                                          \
+	BUILD_ASSERT(IS_ENABLED(CONFIG_TT_GR_SMC) || !DT_INST_NODE_HAS_PROP(inst, instances),      \
+		     "instances needs CONFIG_TT_GR_SMC to read the chiplet instance");             \
+	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, instances),                                         \
+		   (static const uint32_t tt_d2d_instances_##inst[] =                              \
+			    DT_INST_PROP(inst, instances);))                                       \
+	static struct tt_d2d_data tt_d2d_data_##inst;                                              \
 	static const struct tt_d2d_config tt_d2d_config_##inst = {                                 \
 		.base = DT_INST_REG_ADDR(inst),                                                    \
 		.dma_dev = TT_D2D_DMA_DEV(inst),                                                   \
@@ -510,9 +609,92 @@ static int tt_d2d_init(const struct device *dev)
 		.bypass_phy = DT_INST_PROP(inst, bypass_phy),                                      \
 		.bypass_vreg = DT_INST_PROP(inst, bypass_vreg),                                    \
 		.disable_sideband = DT_INST_PROP(inst, disable_sideband),                          \
+		.load_staged_fw = DT_INST_PROP(inst, load_staged_fw),                              \
+		.upstream = DT_INST_PROP(inst, upstream),                                          \
+		.instances = TT_D2D_INSTANCES(inst),                                               \
+		.num_instances = DT_INST_PROP_LEN_OR(inst, instances, 0),                          \
 	};                                                                                         \
                                                                                                    \
-	DEVICE_DT_INST_DEFINE(inst, tt_d2d_init, NULL, NULL, &tt_d2d_config_##inst, POST_KERNEL,   \
-			      CONFIG_TT_D2D_INIT_PRIO, NULL);
+	DEVICE_DT_INST_DEFINE(inst, tt_d2d_init, NULL, &tt_d2d_data_##inst, &tt_d2d_config_##inst, \
+			      POST_KERNEL, CONFIG_TT_D2D_INIT_PRIO, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(TT_D2D_INIT)
+
+#define TT_D2D_STAGED_DEV(inst)                                                                    \
+	COND_CODE_1(DT_INST_PROP(inst, load_staged_fw), (DEVICE_DT_INST_GET(inst),), ())
+
+BUILD_ASSERT(CONFIG_TT_D2D_LINK_WAIT_PRIO > CONFIG_TT_D2D_INIT_PRIO,
+	     "TT_D2D_LINK_WAIT_PRIO must be higher than TT_D2D_INIT_PRIO");
+
+static const struct device *const tt_d2d_staged[] = {
+	DT_INST_FOREACH_STATUS_OKAY(TT_D2D_STAGED_DEV) NULL};
+
+/*
+ * Start every used load-staged-fw tile whose upstream property matches, then
+ * wait for all of their links against one deadline. Starting them all before
+ * waiting keeps one tile from holding up another of the same phase.
+ */
+static int tt_d2d_staged_phase(bool upstream)
+{
+	int result = 0;
+
+	for (size_t i = 0; tt_d2d_staged[i] != NULL; i++) {
+		const struct device *dev = tt_d2d_staged[i];
+		const struct tt_d2d_config *config = dev->config;
+		struct tt_d2d_data *data = dev->data;
+
+		if (data->used && (config->upstream == upstream)) {
+			int ret = tt_d2d_bring_up_staged(dev);
+
+			if (ret != 0) {
+				result = ret;
+			}
+		}
+	}
+
+	k_timepoint_t deadline = sys_timepoint_calc(K_MSEC(CONFIG_TT_D2D_LINK_TIMEOUT_MS));
+
+	for (size_t i = 0; tt_d2d_staged[i] != NULL; i++) {
+		const struct device *dev = tt_d2d_staged[i];
+		const struct tt_d2d_config *config = dev->config;
+		struct tt_d2d_data *data = dev->data;
+
+		if (!data->started || (config->upstream != upstream)) {
+			continue;
+		}
+
+		int ret = tt_d2d_wait_link(dev, sys_timepoint_timeout(deadline));
+
+		if (ret == 0) {
+			data->link_up = true;
+			LOG_INF("%s: link trained", dev->name);
+		} else {
+			result = ret;
+		}
+	}
+
+	return result;
+}
+
+/*
+ * Bring-up of a remote die's load-staged-fw tiles, once all of them have
+ * initialised. Upstream tiles (toward Keraunos) train before any other tile
+ * starts, so a downstream die's link can only train once this die's path to
+ * Keraunos is up. A die whose links have all trained can therefore reach
+ * Keraunos without asking any other die (MMK: m1.d2d1 <-> Keraunos trains
+ * before m1.d2d0 starts, so m0's only link training means m0 -> m1 ->
+ * Keraunos is up). A tile that does not train stays !tt_d2d_link_up().
+ */
+static int tt_d2d_bring_up_staged_links(void)
+{
+	int ret = tt_d2d_staged_phase(true);
+
+	if (ret != 0) {
+		LOG_ERR("an upstream D2D link did not come up; other tiles left in reset");
+		return ret;
+	}
+
+	return tt_d2d_staged_phase(false);
+}
+
+SYS_INIT(tt_d2d_bring_up_staged_links, POST_KERNEL, CONFIG_TT_D2D_LINK_WAIT_PRIO);
