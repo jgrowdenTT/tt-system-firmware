@@ -33,7 +33,7 @@ config TT_D2D_LINK_WAIT_PRIO
 
 config TT_D2D_LINK_TIMEOUT_MS
 	int "Time to wait for a D2D link to train, in milliseconds"
-	default 10000
+	default 5000
 	help
 	  How long a die waits for one of its D2D links to train after starting
 	  its end: in driver init for a load-staged-fw tile, and in the chiplet
