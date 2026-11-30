@@ -23,6 +23,8 @@ LOG_MODULE_REGISTER(tt_chiplet_remote_boot, CONFIG_TT_CHIPLET_REMOTE_BOOT_LOG_LE
 
 BUILD_ASSERT(CONFIG_TT_CHIPLET_REMOTE_BOOT_INIT_PRIO > CONFIG_TT_SMC_REMOTEPROC_INIT_PRIO,
 	     "TT_CHIPLET_REMOTE_BOOT_INIT_PRIO must be higher than TT_SMC_REMOTEPROC_INIT_PRIO");
+BUILD_ASSERT(CONFIG_TT_CHIPLET_REMOTE_BOOT_INIT_PRIO > CONFIG_TT_D2D_INIT_PRIO,
+	     "TT_CHIPLET_REMOTE_BOOT_INIT_PRIO must be higher than TT_D2D_INIT_PRIO");
 
 /*
  * A single command on the remote die, once its target is answering. D2D_INIT
@@ -70,16 +72,18 @@ struct tt_chiplet_remote_boot_config {
 	const struct device *ready_mbox;
 	/* One per remote, given by the ready ping. Sized by the generated config. */
 	struct k_sem *ready_sems;
+	/* This die's ends of the D2D links to the remotes */
+	const struct device *const *d2ds;
+	size_t num_d2ds;
 	/* Shared by all remotes */
 	uint32_t d2d_fw_toc_index;
 	uint32_t gddr_params_toc_index;
 };
 
-struct tt_chiplet_remote_boot_data {
-};
+struct tt_chiplet_remote_boot_data {};
 
-static void remote_ready_cb(const struct device *dev, mbox_channel_id_t channel_id,
-			    void *user_data, struct mbox_msg *msg)
+static void remote_ready_cb(const struct device *dev, mbox_channel_id_t channel_id, void *user_data,
+			    struct mbox_msg *msg)
 {
 	ARG_UNUSED(dev);
 	ARG_UNUSED(channel_id);
@@ -112,7 +116,8 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 
 		ret = mbox_set_enabled(cfg->ready_mbox, in, true);
 		if (ret != 0) {
-			LOG_ERR("Failed to enable ready channel %u for remote[%zu]: %d", in, i, ret);
+			LOG_ERR("Failed to enable ready channel %u for remote[%zu]: %d", in, i,
+				ret);
 			return ret;
 		}
 	}
@@ -149,12 +154,41 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 			tt_chiplet_type_names[r->chiplet_type], r->bl1_toc_index);
 	}
 
-	/* B) OCCP-load each remote's BL1 and the shared D2D FW, then start them */
+	/*
+	 * B) Start this die's end of every link now, so each one trains as soon
+	 * as the remote's BL1 has brought up the far end (load-staged-fw).
+	 */
+	for (size_t i = 0; i < cfg->num_d2ds; i++) {
+		const struct device *d2d = cfg->d2ds[i];
+
+		if (!device_is_ready(d2d)) {
+			LOG_ERR("%s is not ready", d2d->name);
+			return -ENODEV;
+		}
+
+		LOG_INF("Loading D2D FW (%" PRIu64 " bytes) onto %s", d2d_entry->length, d2d->name);
+		ret = tt_d2d_reset_release(d2d);
+		if (ret == 0) {
+			ret = tt_d2d_load_fw(d2d,
+					     (const uint8_t *)(payload_base + d2d_entry->offset),
+					     (size_t)d2d_entry->length);
+		}
+		if (ret == 0) {
+			ret = tt_d2d_start(d2d);
+		}
+		if (ret != 0) {
+			LOG_ERR("Failed to bring up %s: %d", d2d->name, ret);
+			return ret;
+		}
+	}
+
+	/* C) OCCP-load each remote's BL1 and the shared D2D FW, then start all of them */
 	for (size_t i = 0; i < cfg->num_remotes; i++) {
 		const struct tt_chiplet_remote *r = &cfg->remotes[i];
 		const struct fw_bundle_toc_entry *bl1 = &toc->entries[r->bl1_toc_index];
 
-		/* D2D FW length header, so the chiplet knows how much of the staged image is real */
+		/* D2D FW length header, so the chiplet knows how much of the staged image is real
+		 */
 		uint32_t d2d_fw_len_le = sys_cpu_to_le32((uint32_t)d2d_entry->length);
 
 		LOG_INF("OCCP load - D2D FW for remote [%zu]", i);
@@ -166,10 +200,9 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 			return ret;
 		}
 
-		ret = tt_smc_remoteproc_load(r->remoteproc,
-					     TT_D2D_OCCP_STAGE_ADDR + TT_D2D_FW_HEADER_SIZE,
-					     (uint8_t *)(payload_base + d2d_entry->offset),
-					     (size_t)d2d_entry->length);
+		ret = tt_smc_remoteproc_load(
+			r->remoteproc, TT_D2D_OCCP_STAGE_ADDR + TT_D2D_FW_HEADER_SIZE,
+			(uint8_t *)(payload_base + d2d_entry->offset), (size_t)d2d_entry->length);
 		if (ret != 0) {
 			LOG_ERR("Failed to OCCP-load D2D FW on remoteproc[%zu]: %d", i, ret);
 			return ret;
@@ -183,17 +216,39 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 			LOG_ERR("Failed to OCCP-load BL1 on remoteproc[%zu]: %d", i, ret);
 			return ret;
 		}
+	}
 
-		/* Remote execute its BL1 */
-		ret = tt_smc_remoteproc_boot(r->remoteproc, toc->entries[r->bl1_toc_index].load_addr);
+	/*
+	 * Start every remote's BL1 only once all of them are loaded, so they bring up
+	 * their D2D tiles together: a link between two remotes (MMK m0 <-> m1) only
+	 * trains once both are up, within the remotes' link timeout.
+	 */
+	for (size_t i = 0; i < cfg->num_remotes; i++) {
+		const struct tt_chiplet_remote *r = &cfg->remotes[i];
+
+		ret = tt_smc_remoteproc_boot(r->remoteproc,
+					     toc->entries[r->bl1_toc_index].load_addr);
 		if (ret != 0) {
 			LOG_ERR("Failed to OCCP-boot BL1 on remoteproc[%zu]: %d", i, ret);
 			return ret;
 		}
-
 	}
 
-	/* C) Wait for every remote to ping that it is up in MIS boot, then hand it the GDDR params */
+	/*
+	 * D) Each remote brings up its end of the link in BL1 driver init. Nothing may
+	 * cross D2D until every link has trained, the remotes' ready pings included.
+	 */
+	for (size_t i = 0; i < cfg->num_d2ds; i++) {
+		ret = tt_d2d_wait_link(cfg->d2ds[i], K_MSEC(CONFIG_TT_D2D_LINK_TIMEOUT_MS));
+		if (ret != 0) {
+			LOG_ERR("%s did not train: %d", cfg->d2ds[i]->name, ret);
+			return ret;
+		}
+		LOG_INF("%s: link trained", cfg->d2ds[i]->name);
+	}
+
+	/* E) Wait for every remote to ping that it is up in MIS boot, then hand it the GDDR params
+	 */
 	for (size_t i = 0; i < cfg->num_remotes; i++) {
 		LOG_INF("Waiting for remote[%zu] ready ping on channel %u", i,
 			TT_CHIPLET_READY_IN(cfg->remotes[i].ready_pair));
@@ -267,11 +322,11 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
  * a child that has neither.
  */
 #define TT_PASTE_(a, b) a##b
-#define TT_PASTE(a, b) TT_PASTE_(a, b)
+#define TT_PASTE(a, b)  TT_PASTE_(a, b)
 
-#define TT_CHIPLET_DEFAULT_BL1_MIMIR(node_id) DT_PROP_OR(DT_PARENT(node_id), m_bl1_toc_idx, 0)
+#define TT_CHIPLET_DEFAULT_BL1_MIMIR(node_id)  DT_PROP_OR(DT_PARENT(node_id), m_bl1_toc_idx, 0)
 #define TT_CHIPLET_DEFAULT_BL1_QUASAR(node_id) DT_PROP_OR(DT_PARENT(node_id), q_bl1_toc_idx, 0)
-#define TT_CHIPLET_DEFAULT_MIS_MIMIR(node_id) DT_PROP_OR(DT_PARENT(node_id), m_mis_toc_idx, 0)
+#define TT_CHIPLET_DEFAULT_MIS_MIMIR(node_id)  DT_PROP_OR(DT_PARENT(node_id), m_mis_toc_idx, 0)
 #define TT_CHIPLET_DEFAULT_MIS_QUASAR(node_id) DT_PROP_OR(DT_PARENT(node_id), q_mis_toc_idx, 0)
 
 #define TT_CHIPLET_HAS_DEFAULT_BL1_MIMIR(node_id)                                                  \
@@ -298,13 +353,12 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 #define TT_CHIPLET_REMOTE_ASSERT(node_id)                                                          \
 	BUILD_ASSERT(DT_NODE_HAS_PROP(node_id, bl1_toc_index) ||                                   \
 			     TT_PASTE(TT_CHIPLET_HAS_DEFAULT_BL1_,                                 \
-				      DT_STRING_UPPER_TOKEN(node_id, chiplet_type))(node_id),     \
+				      DT_STRING_UPPER_TOKEN(node_id, chiplet_type))(node_id),      \
 		     "bl1-toc-index: set it on the node, or the parent's default for its type");   \
 	BUILD_ASSERT(DT_NODE_HAS_PROP(node_id, mis_toc_index) ||                                   \
 			     TT_PASTE(TT_CHIPLET_HAS_DEFAULT_MIS_,                                 \
-				      DT_STRING_UPPER_TOKEN(node_id, chiplet_type))(node_id),     \
-		     "mis-toc-index: set it on the node, or the parent's default for its type");   \
-
+				      DT_STRING_UPPER_TOKEN(node_id, chiplet_type))(node_id),      \
+		     "mis-toc-index: set it on the node, or the parent's default for its type");
 
 #define TT_CHIPLET_REMOTE_GET(node_id)                                                             \
 	{                                                                                          \
@@ -318,24 +372,29 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 		.chiplet_type = DT_ENUM_IDX(node_id, chiplet_type),                                \
 	},
 
+#define TT_CHIPLET_D2D_GET(node_id, prop, idx) DEVICE_DT_GET(DT_PHANDLE_BY_IDX(node_id, prop, idx)),
+
 #define TT_CHIPLET_REMOTE_BOOT_DEFINE(inst)                                                        \
 	DT_FOREACH_CHILD_STATUS_OKAY(DT_DRV_INST(inst), TT_CHIPLET_REMOTE_ASSERT)                  \
+	static const struct device *const tt_chiplet_remote_d2ds_##inst[] = {                      \
+		DT_INST_FOREACH_PROP_ELEM(inst, d2ds, TT_CHIPLET_D2D_GET)};                        \
 	static const struct tt_chiplet_remote tt_chiplet_remote_remotes_##inst[] = {               \
 		DT_FOREACH_CHILD_STATUS_OKAY(DT_DRV_INST(inst), TT_CHIPLET_REMOTE_GET)};           \
-	static struct k_sem tt_chiplet_remote_ready_sems_##inst[ARRAY_SIZE(                        \
-		tt_chiplet_remote_remotes_##inst)];                                                \
-	static const struct tt_chiplet_remote_boot_config tt_chiplet_remote_boot_config_##inst = {  \
+	static struct k_sem                                                                        \
+		tt_chiplet_remote_ready_sems_##inst[ARRAY_SIZE(tt_chiplet_remote_remotes_##inst)]; \
+	static const struct tt_chiplet_remote_boot_config tt_chiplet_boot_config_##inst = {        \
 		.remotes = tt_chiplet_remote_remotes_##inst,                                       \
 		.num_remotes = ARRAY_SIZE(tt_chiplet_remote_remotes_##inst),                       \
 		.ready_mbox = DEVICE_DT_GET(DT_INST_PHANDLE(inst, ready_mbox)),                    \
 		.ready_sems = tt_chiplet_remote_ready_sems_##inst,                                 \
+		.d2ds = tt_chiplet_remote_d2ds_##inst,                                             \
+		.num_d2ds = ARRAY_SIZE(tt_chiplet_remote_d2ds_##inst),                             \
 		.d2d_fw_toc_index = DT_INST_PROP(inst, d2d_fw_toc_index),                          \
 		.gddr_params_toc_index = DT_INST_PROP(inst, gddr_params_toc_index),                \
 	};                                                                                         \
 	static struct tt_chiplet_remote_boot_data tt_chiplet_remote_boot_data_##inst;              \
 	DEVICE_DT_INST_DEFINE(inst, tt_chiplet_remote_boot_init, NULL,                             \
-			      &tt_chiplet_remote_boot_data_##inst,                                 \
-			      &tt_chiplet_remote_boot_config_##inst, POST_KERNEL,                  \
-			      CONFIG_TT_CHIPLET_REMOTE_BOOT_INIT_PRIO, NULL);
+			      &tt_chiplet_remote_boot_data_##inst, &tt_chiplet_boot_config_##inst, \
+			      POST_KERNEL, CONFIG_TT_CHIPLET_REMOTE_BOOT_INIT_PRIO, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(TT_CHIPLET_REMOTE_BOOT_DEFINE)

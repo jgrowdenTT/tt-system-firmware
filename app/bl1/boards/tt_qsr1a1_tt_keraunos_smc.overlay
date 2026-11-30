@@ -16,6 +16,8 @@
 	chiplet_boot: chiplet-remote-boot {
 		compatible = "tenstorrent,chiplet-remote-boot";
 		ready-mbox = <&mbox0>;
+		/* This die's end of the link that carries SPA traffic to the remotes */
+		d2ds = <&d2d2>;
 		d2d-fw-toc-index = <2>;
 		gddr-params-toc-index = <3>;
 
