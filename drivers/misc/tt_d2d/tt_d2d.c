@@ -702,9 +702,11 @@ static const struct device *const tt_d2d_staged[] = {
 	DT_INST_FOREACH_STATUS_OKAY(TT_D2D_STAGED_DEV) NULL};
 
 /*
- * Start every used load-staged-fw tile whose upstream property matches, then
- * wait for all of their links against one deadline. Starting them all before
- * waiting keeps one tile from holding up another of the same phase.
+ * Start every used load-staged-fw tile whose upstream property matches. For the
+ * upstream phase, then wait for all of their links against one deadline:
+ * starting them all before waiting keeps one tile from holding up another.
+ * Downstream links are not waited for; the die on their far side waits for
+ * them as its own upstream links, whenever Keraunos gets round to booting it.
  */
 static int tt_d2d_staged_phase(bool upstream)
 {
@@ -722,6 +724,10 @@ static int tt_d2d_staged_phase(bool upstream)
 				result = ret;
 			}
 		}
+	}
+
+	if (!upstream) {
+		return result;
 	}
 
 	k_timepoint_t deadline = sys_timepoint_calc(K_MSEC(CONFIG_TT_D2D_LINK_TIMEOUT_MS));
@@ -752,10 +758,12 @@ static int tt_d2d_staged_phase(bool upstream)
  * Bring-up of a remote die's load-staged-fw tiles, once all of them have
  * initialised. Upstream tiles (toward Keraunos) train before any other tile
  * starts, so a downstream die's link can only train once this die's path to
- * Keraunos is up. A die whose links have all trained can therefore reach
+ * Keraunos is up. A die whose upstream links have trained can therefore reach
  * Keraunos without asking any other die (MMK: m1.d2d1 <-> Keraunos trains
- * before m1.d2d0 starts, so m0's only link training means m0 -> m1 ->
- * Keraunos is up). A tile that does not train stays !tt_d2d_link_up().
+ * before m1.d2d0 starts, so m0's upstream link training means m0 -> m1 ->
+ * Keraunos is up). The downstream tiles are then started and left to train
+ * once the die beyond them boots, so this die is not held up waiting for it.
+ * An upstream tile that does not train stays !tt_d2d_link_up().
  */
 static int tt_d2d_bring_up_staged_links(void)
 {
