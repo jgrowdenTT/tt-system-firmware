@@ -40,6 +40,30 @@ typedef KeraunosD2dTile_Reset_reg_u TT_D2D_STRAP_RESET_reg_u;
 #define D2D_1_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR D2D1_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR
 #define D2D_1_D2D_D2D_ROCKET_REG_MAP_BASE_ADDR   D2D1_D2D_D2D_ROCKET_REG_MAP_BASE_ADDR
 #endif
+#elif defined(PLATFORM_QUASAR_SMC)
+/*
+ * A Quasar D2D tile is not in the SMU's address map: the SMU reaches it over SMN at the tile's
+ * own (tile-local) addresses, which match Mimir's. These come from the drop's
+ * registers/quasar/d2d_tile_reg.h (D2D_REG_MAP_BASE_ADDR, D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR,
+ * D2D_D2D_ROCKET_REG_MAP_BASE_ADDR, D2dTile_CpuCtrl_reg_t), which cannot be included next to
+ * the SMU view that platform.h already pulls in: both define the SMN block registers.
+ */
+#define D2D_0_REG_MAP_BASE_ADDR                  0x00000000ULL
+#define D2D_0_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR 0x00001800ULL
+#define D2D_0_D2D_D2D_ROCKET_REG_MAP_BASE_ADDR   0x00002000ULL
+#define D2D_1_REG_MAP_BASE_ADDR                  D2D_0_REG_MAP_BASE_ADDR
+#define D2D_1_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR D2D_0_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR
+#define D2D_1_D2D_D2D_ROCKET_REG_MAP_BASE_ADDR   D2D_0_D2D_D2D_ROCKET_REG_MAP_BASE_ADDR
+typedef union {
+	uint32_t val;
+	struct {
+		uint32_t core_reset: 1;
+		uint32_t rsvd_0: 7;
+		uint32_t uncore_reset: 1;
+		uint32_t rsvd_1: 7;
+		uint32_t debug_reset: 1;
+	} f;
+} D2D_SS_ASYNC_CPU_CTRL_reg_u;
 #endif
 
 #ifndef SMC_CPU_CTRL_LOCAL_BASE_REG_DEFAULT
