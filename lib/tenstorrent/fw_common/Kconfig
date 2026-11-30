@@ -48,11 +48,27 @@ config TT_MSGQUEUE_NUM_MSG_CODES
 endif
 
 config TT_COVERAGE_HANDOFF
-	bool "Coverage hand-off through the coverage-handoff scratch register"
+	bool "Out-of-band gcov dump through the coverage-handoff scratch register"
 	depends on COVERAGE_GCOV
 	default y if $(dt_nodelabel_enabled,coverage_handoff)
-	select COVERAGE_HANDOFF_PLATFORM
 	help
-	  Implements coverage_transport_send(): each gcov heap buffer is published
-	  through the board's coverage-handoff scratch register, and the host reads
-	  it over the NOC and clears the register to acknowledge it.
+	  Replaces the console gcov dump. gcov_coverage_dump() and
+	  gcov_coverage_dump_tagged() are redirected at link time, serialize the gcov
+	  data into SRAM, and publish its address in the board's coverage-handoff
+	  scratch register. The host reads it over the NOC and clears the register to
+	  acknowledge. The VUART carries nothing.
+
+if TT_COVERAGE_HANDOFF
+
+config TT_COVERAGE_REGION_SIZE
+	int "SRAM region used to stage gcov data (bytes)"
+	default 32768
+	help
+	  Files are sent in batches that fit this region. It must hold the largest
+	  single gcov object (header, name and counters).
+
+config TT_COVERAGE_HANDOFF_TIMEOUT_MS
+	int "Time to wait for the host to drain a batch (ms)"
+	default 5000
+
+endif # TT_COVERAGE_HANDOFF
