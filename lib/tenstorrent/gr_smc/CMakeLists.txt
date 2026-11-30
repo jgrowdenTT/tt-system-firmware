@@ -46,13 +46,20 @@ zephyr_library_include_directories(
   ${SIVAL_SDK}/firmware/drivers/smc/include)
 
 # clock.c also pulls in the Quasar NOC/SMN headers, which only exist for the
-# Quasar SoC.
+# Quasar SoC. The SMN driver and API reach tiles outside the SMU's address map
+# (the D2D tiles among them), so their headers are public.
 if(CONFIG_SOC_TT_QUASAR_SMC)
 zephyr_library_include_directories(
   ${SIVAL_SDK}/firmware/drivers/quasar_noc/include
-  ${SIVAL_SDK}/firmware/libs/quasar_noc_api/include
+  ${SIVAL_SDK}/firmware/libs/quasar_noc_api/include)
+zephyr_include_directories(
   ${SIVAL_SDK}/firmware/drivers/quasar_smn/include
   ${SIVAL_SDK}/firmware/libs/quasar_smn_api/include)
+set(SIVAL_SMN_SOURCES
+  ${SIVAL_SDK}/firmware/drivers/quasar_smn/src/quasar_smn.c
+  ${SIVAL_SDK}/firmware/libs/quasar_smn_api/src/quasar_smn_api.c)
+zephyr_library_sources(${SIVAL_SMN_SOURCES})
+set_source_files_properties(${SIVAL_SMN_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wno-error")
 endif()
 
 zephyr_library_sources_ifdef(CONFIG_TT_GR_SMC_ERR_STR ${SIVAL_SDK}/firmware/common/src/err.c)

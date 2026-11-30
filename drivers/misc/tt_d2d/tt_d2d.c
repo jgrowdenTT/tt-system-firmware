@@ -29,6 +29,23 @@ LOG_MODULE_REGISTER(tt_d2d, CONFIG_TT_D2D_LOG_LEVEL);
 #include <tenstorrent/gr_smc.h>
 #endif
 
+/*
+ * Quasar's D2D tiles are not in the SMU's address map. The SMU reaches each one
+ * over SMN, at the tile's physical (x, y) and its own tile-local addresses, which
+ * use the same layout as a Mimir or Keraunos tile. Elsewhere a tile is MMIO at
+ * its reg base.
+ */
+#ifdef CONFIG_SOC_TT_QUASAR_SMC
+#define TT_D2D_SMN 1
+#include <quasar_smn_api.h>
+/* SMN_SLV_TILE_RESET is listed in the SMU view; an SMN address is its tile-local offset. */
+#define TT_D2D_SMN_LOCAL_ADDR(addr) ((addr) & 0x0FFFFFFFULL)
+#define TT_D2D_TILE_RESET_OFFSET                                                                   \
+	TT_D2D_SMN_LOCAL_ADDR(SMN_SMN_SLV_BLOCK_SMN_SLV_TILE_RESET_REG_ADDR)
+#else
+#define TT_D2D_SMN 0
+#endif
+
 #define DT_DRV_COMPAT tenstorrent_grendel_d2d
 
 #ifdef CONFIG_DMA
@@ -39,20 +56,25 @@ BUILD_ASSERT(CONFIG_TT_D2D_INIT_PRIO > CONFIG_DMA_INIT_PRIORITY,
 
 /*
  * Offsets within a D2D tile's register map. The D2D_0_ / D2D_1_ names are the
- * Mimir ones; Keraunos is aliased onto them in tt_grendel_shim.h.
+ * Mimir ones; Keraunos and Quasar are aliased onto them in tt_grendel_shim.h.
  */
 #define TT_D2D_OFFSET(addr) ((addr) - D2D_0_REG_MAP_BASE_ADDR)
 
-#define TT_D2D_STRAP_RESET_OFFSET TT_D2D_OFFSET(D2D_0_STRAP_RESET_REG_ADDR)
 #define TT_D2D_CPU_CTRL_OFFSET    TT_D2D_OFFSET(D2D_0_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR)
 #define TT_D2D_SRAM_OFFSET        TT_D2D_OFFSET(D2D_0_D2D_D2D_ROCKET_REG_MAP_BASE_ADDR)
 
-BUILD_ASSERT(D2D_1_STRAP_RESET_REG_ADDR - D2D_1_REG_MAP_BASE_ADDR == TT_D2D_STRAP_RESET_OFFSET &&
-		     D2D_1_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR - D2D_1_REG_MAP_BASE_ADDR ==
+BUILD_ASSERT(D2D_1_D2D_D2D_SS_ASYNC_CPU_CTRL_REG_ADDR - D2D_1_REG_MAP_BASE_ADDR ==
 			     TT_D2D_CPU_CTRL_OFFSET &&
 		     D2D_1_D2D_D2D_ROCKET_REG_MAP_BASE_ADDR - D2D_1_REG_MAP_BASE_ADDR ==
 			     TT_D2D_SRAM_OFFSET,
 	     "every D2D tile must share one register layout for base-relative offsets to hold");
+
+#if !TT_D2D_SMN
+/* Mimir and Keraunos stage their subsystem resets in a strap block inside the tile. */
+#define TT_D2D_STRAP_RESET_OFFSET TT_D2D_OFFSET(D2D_0_STRAP_RESET_REG_ADDR)
+BUILD_ASSERT(D2D_1_STRAP_RESET_REG_ADDR - D2D_1_REG_MAP_BASE_ADDR == TT_D2D_STRAP_RESET_OFFSET,
+	     "every D2D tile must share one strap block offset");
+#endif
 
 /*
  * The firmware's side of the same window, from the drop's D2D API headers: the
@@ -139,7 +161,9 @@ static inline uint32_t tt_d2d_cpu_ctrl(bool run_core)
 static uint64_t tt_d2d_zero_page[TT_D2D_ZERO_BLOCK / sizeof(uint64_t)] __aligned(TT_D2D_ZERO_BLOCK);
 
 struct tt_d2d_config {
-	uintptr_t base;
+	uintptr_t base;   /* MMIO tiles */
+	uint8_t smn_x;    /* SMN tiles: physical coordinates */
+	uint8_t smn_y;
 	const struct device *dma_dev; /* NULL when no dmas property: CPU stores */
 	uint32_t dma_channel;
 	uint32_t sram_size;
@@ -164,17 +188,53 @@ struct tt_d2d_data {
 	bool link_up; /* load-staged-fw: trained, or no die on the far side here */
 };
 
-static inline uintptr_t tt_d2d_sram(const struct tt_d2d_config *config)
+/* 32-bit access to a tile-relative offset, over SMN or MMIO. */
+static inline void tt_d2d_wr32(const struct tt_d2d_config *config, uint32_t off, uint32_t value)
 {
-	return config->base + TT_D2D_SRAM_OFFSET;
+#if TT_D2D_SMN
+	smn_write32_unicast(config->smn_x, config->smn_y, off, value);
+#else
+	sys_write32(value, config->base + off);
+#endif
+}
+
+static inline uint32_t tt_d2d_rd32(const struct tt_d2d_config *config, uint32_t off)
+{
+#if TT_D2D_SMN
+	return smn_read32_blocking(config->smn_x, config->smn_y, off);
+#else
+	return sys_read32(config->base + off);
+#endif
 }
 
 static inline void tt_d2d_cfg_write(const struct tt_d2d_config *config, tCONFIG_PARM parm,
 				    uint32_t value)
 {
-	sys_write32(value, tt_d2d_sram(config) + TT_D2D_CFG_PARM_OFFSET(parm));
+	tt_d2d_wr32(config, TT_D2D_SRAM_OFFSET + TT_D2D_CFG_PARM_OFFSET(parm), value);
 }
 
+#if TT_D2D_SMN
+/*
+ * A Quasar tile has no strap block: its SMN node's SMN_SLV_TILE_RESET drives
+ * the D2D subsystem resets as one 8-bit d2d_reset_n field, released together
+ * as the reference sequences do (smn_reset_sequences.py, smc_to_tensix_l1_fw_boot).
+ * The other fields, the tile's NOC among them, are left as they are.
+ */
+int tt_d2d_reset_release(const struct device *dev)
+{
+	const struct tt_d2d_config *config = dev->config;
+	SMN_SMN_SLV_BLOCK_SMN_SLV_TILE_RESET_reg_u reset;
+
+	reset.val = smn_read64_blocking(config->smn_x, config->smn_y, TT_D2D_TILE_RESET_OFFSET);
+	reset.f.d2d_reset_n = 0xFF;
+	smn_write64_unicast(config->smn_x, config->smn_y, TT_D2D_TILE_RESET_OFFSET, reset.val);
+
+	LOG_DBG("%s: subsystem resets released (tile reset 0x%llx)", dev->name,
+		(unsigned long long)reset.val);
+
+	return 0;
+}
+#else
 int tt_d2d_reset_release(const struct device *dev)
 {
 	const struct tt_d2d_config *config = dev->config;
@@ -213,6 +273,7 @@ int tt_d2d_reset_release(const struct device *dev)
 
 	return 0;
 }
+#endif
 
 /*
  * One synchronous memory-to-memory transfer.
@@ -265,36 +326,39 @@ static int tt_d2d_dma_run(const struct device *dev, uintptr_t src, uintptr_t dst
 	return 0;
 }
 
-static int tt_d2d_clear_sram(const struct device *dev, uintptr_t sram)
+static int tt_d2d_clear_sram(const struct device *dev)
 {
 	const struct tt_d2d_config *config = dev->config;
 
 	/* The zero-fill works in whole pages, so a window that is not a
 	 * multiple of one falls back rather than leaving a tail unwritten.
+	 * The DMA engine only reaches MMIO tiles.
 	 */
-	if (config->dma_dev != NULL && (config->sram_size % TT_D2D_ZERO_BLOCK) == 0) {
-		return tt_d2d_dma_run(dev, (uintptr_t)tt_d2d_zero_page, sram, TT_D2D_ZERO_BLOCK, 0,
+	if (!TT_D2D_SMN && config->dma_dev != NULL &&
+	    (config->sram_size % TT_D2D_ZERO_BLOCK) == 0) {
+		return tt_d2d_dma_run(dev, (uintptr_t)tt_d2d_zero_page,
+				      config->base + TT_D2D_SRAM_OFFSET, TT_D2D_ZERO_BLOCK, 0,
 				      TT_D2D_ZERO_BLOCK, config->sram_size / TT_D2D_ZERO_BLOCK);
 	}
 
 	for (uint32_t off = 0; off < config->sram_size; off += sizeof(uint32_t)) {
-		sys_write32(0, sram + off);
+		tt_d2d_wr32(config, TT_D2D_SRAM_OFFSET + off, 0);
 	}
 
 	return 0;
 }
 
-static int tt_d2d_copy_image(const struct device *dev, uintptr_t sram, const uint8_t *img,
-			     size_t img_size)
+static int tt_d2d_copy_image(const struct device *dev, const uint8_t *img, size_t img_size)
 {
 	const struct tt_d2d_config *config = dev->config;
 
-	if (config->dma_dev != NULL) {
-		return tt_d2d_dma_run(dev, (uintptr_t)img, sram, img_size, 0, 0, 1);
+	if (!TT_D2D_SMN && config->dma_dev != NULL) {
+		return tt_d2d_dma_run(dev, (uintptr_t)img, config->base + TT_D2D_SRAM_OFFSET,
+				      img_size, 0, 0, 1);
 	}
 
 	for (size_t off = 0; off < img_size; off += sizeof(uint32_t)) {
-		sys_write32(sys_get_le32(&img[off]), sram + off);
+		tt_d2d_wr32(config, TT_D2D_SRAM_OFFSET + off, sys_get_le32(&img[off]));
 	}
 
 	return 0;
@@ -336,13 +400,12 @@ static void tt_d2d_write_config(const struct device *dev)
 	 * it is what tells the firmware the rest of the block is populated, so
 	 * writing it first would expose a half-filled config.
 	 */
-	sys_write32(CFG_AVAILABLE_SPECIAL_CODE, tt_d2d_sram(config) + TT_D2D_CFG_OFFSET);
+	tt_d2d_wr32(config, TT_D2D_SRAM_OFFSET + TT_D2D_CFG_OFFSET, CFG_AVAILABLE_SPECIAL_CODE);
 }
 
 int tt_d2d_load_fw(const struct device *dev, const uint8_t *img, size_t img_size)
 {
 	const struct tt_d2d_config *config = dev->config;
-	uintptr_t sram = tt_d2d_sram(config);
 	D2D_SS_ASYNC_CPU_CTRL_reg_u ctrl;
 	uint32_t probe;
 	int ret;
@@ -364,8 +427,8 @@ int tt_d2d_load_fw(const struct device *dev, const uint8_t *img, size_t img_size
 	 * the reference bring-up likewise confirms the bit cleared rather than
 	 * assuming it.
 	 */
-	sys_write32(tt_d2d_cpu_ctrl(false), config->base + TT_D2D_CPU_CTRL_OFFSET);
-	ctrl.val = sys_read32(config->base + TT_D2D_CPU_CTRL_OFFSET);
+	tt_d2d_wr32(config, TT_D2D_CPU_CTRL_OFFSET, tt_d2d_cpu_ctrl(false));
+	ctrl.val = tt_d2d_rd32(config, TT_D2D_CPU_CTRL_OFFSET);
 	if (ctrl.f.uncore_reset != 0) {
 		LOG_ERR("%s: uncore still in reset (cpu_ctrl 0x%08x); SRAM is not mapped",
 			dev->name, ctrl.val);
@@ -377,12 +440,12 @@ int tt_d2d_load_fw(const struct device *dev, const uint8_t *img, size_t img_size
 	 * that is not responding at all fails identically to a corrupted load,
 	 * except 64 KB later and with a message that points at the image.
 	 */
-	sys_write32(TT_D2D_PROBE_PATTERN, sram);
-	probe = sys_read32(sram);
+	tt_d2d_wr32(config, TT_D2D_SRAM_OFFSET, TT_D2D_PROBE_PATTERN);
+	probe = tt_d2d_rd32(config, TT_D2D_SRAM_OFFSET);
 	if (probe != TT_D2D_PROBE_PATTERN) {
-		LOG_ERR("%s: SRAM at 0x%lx not responding (wrote 0x%08x read 0x%08x); "
+		LOG_ERR("%s: SRAM not responding (wrote 0x%08x read 0x%08x); "
 			"tile unreachable -- check cold reset and SMC firewalls",
-			dev->name, (unsigned long)sram, TT_D2D_PROBE_PATTERN, probe);
+			dev->name, TT_D2D_PROBE_PATTERN, probe);
 		return -ENODEV;
 	}
 
@@ -391,13 +454,13 @@ int tt_d2d_load_fw(const struct device *dev, const uint8_t *img, size_t img_size
 	 * here and nothing else zeroes it, and it also drops any stale config
 	 * block from a previous load.
 	 */
-	ret = tt_d2d_clear_sram(dev, sram);
+	ret = tt_d2d_clear_sram(dev);
 	if (ret != 0) {
 		LOG_ERR("%s: clearing SRAM failed: %d", dev->name, ret);
 		return ret;
 	}
 
-	ret = tt_d2d_copy_image(dev, sram, img, img_size);
+	ret = tt_d2d_copy_image(dev, img, img_size);
 	if (ret != 0) {
 		LOG_ERR("%s: copying the image failed: %d", dev->name, ret);
 		return ret;
@@ -406,7 +469,7 @@ int tt_d2d_load_fw(const struct device *dev, const uint8_t *img, size_t img_size
 	if (IS_ENABLED(CONFIG_TT_D2D_VERIFY_LOAD)) {
 		for (size_t off = 0; off < img_size; off += sizeof(uint32_t)) {
 			uint32_t want = sys_get_le32(&img[off]);
-			uint32_t got = sys_read32(sram + off);
+			uint32_t got = tt_d2d_rd32(config, TT_D2D_SRAM_OFFSET + off);
 
 			if (got != want) {
 				LOG_ERR("%s: image mismatch at +0x%zx: wrote 0x%08x read 0x%08x",
@@ -427,7 +490,7 @@ int tt_d2d_start(const struct device *dev)
 {
 	const struct tt_d2d_config *config = dev->config;
 
-	sys_write32(tt_d2d_cpu_ctrl(true), config->base + TT_D2D_CPU_CTRL_OFFSET);
+	tt_d2d_wr32(config, TT_D2D_CPU_CTRL_OFFSET, tt_d2d_cpu_ctrl(true));
 
 	LOG_DBG("%s: Rocket released", dev->name);
 
@@ -439,7 +502,7 @@ uint32_t tt_d2d_progress_code(const struct device *dev)
 	const struct tt_d2d_config *config = dev->config;
 
 	/* The firmware reports its stage in the low half of the word only. */
-	return sys_read32(tt_d2d_sram(config) + TT_D2D_PROGRESS_CODE_OFFSET) & 0xFFFFU;
+	return tt_d2d_rd32(config, TT_D2D_SRAM_OFFSET + TT_D2D_PROGRESS_CODE_OFFSET) & 0xFFFFU;
 }
 
 int tt_d2d_wait_link(const struct device *dev, k_timeout_t timeout)
@@ -585,18 +648,27 @@ static int tt_d2d_init(const struct device *dev)
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, dmas),                                             \
 		    (DT_INST_DMAS_CELL_BY_IDX(inst, 0, channel)), (0))
 
+#define TT_D2D_SMN_COORD(inst, idx)                                                                \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, smn_coord),                                        \
+		    (DT_INST_PROP_BY_IDX(inst, smn_coord, idx)), (0))
+
 #define TT_D2D_INSTANCES(inst)                                                                     \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, instances), (tt_d2d_instances_##inst), (NULL))
 
 #define TT_D2D_INIT(inst)                                                                          \
 	BUILD_ASSERT(IS_ENABLED(CONFIG_TT_GR_SMC) || !DT_INST_NODE_HAS_PROP(inst, instances),      \
 		     "instances needs CONFIG_TT_GR_SMC to read the chiplet instance");             \
+	BUILD_ASSERT(TT_D2D_SMN ? DT_INST_NODE_HAS_PROP(inst, smn_coord)                          \
+				: DT_INST_REG_HAS_IDX(inst, 0),                                    \
+		     "a Quasar D2D tile needs smn-coord, any other needs reg");                    \
 	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, instances),                                         \
 		   (static const uint32_t tt_d2d_instances_##inst[] =                              \
 			    DT_INST_PROP(inst, instances);))                                       \
 	static struct tt_d2d_data tt_d2d_data_##inst;                                              \
 	static const struct tt_d2d_config tt_d2d_config_##inst = {                                 \
-		.base = DT_INST_REG_ADDR(inst),                                                    \
+		.base = COND_CODE_1(DT_INST_REG_HAS_IDX(inst, 0), (DT_INST_REG_ADDR(inst)), (0)),   \
+		.smn_x = TT_D2D_SMN_COORD(inst, 0),                                                \
+		.smn_y = TT_D2D_SMN_COORD(inst, 1),                                                \
 		.dma_dev = TT_D2D_DMA_DEV(inst),                                                   \
 		.dma_channel = TT_D2D_DMA_CHANNEL(inst),                                           \
 		.sram_size = DT_INST_PROP(inst, sram_size),                                        \
@@ -687,6 +759,15 @@ static int tt_d2d_staged_phase(bool upstream)
  */
 static int tt_d2d_bring_up_staged_links(void)
 {
+#if TT_D2D_SMN
+	/*
+	 * The SMN master comes out of reset in debug mode, where every read also
+	 * queues a response descriptor that nothing here drains; once that queue
+	 * fills, the master stops taking frames. Leave debug mode first, as the
+	 * Sival SDK's quasar_smu_init() does.
+	 */
+	smn_disable_debug_mode();
+#endif
 	int ret = tt_d2d_staged_phase(true);
 
 	if (ret != 0) {
