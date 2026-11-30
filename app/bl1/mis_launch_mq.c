@@ -53,24 +53,26 @@ static uint32_t ready_pair(void)
 #endif
 }
 
-#define D2D_TILE_UP(node_id)                                                                       \
-	COND_CODE_1(DT_PROP(node_id, load_staged_fw),                                              \
+#define D2D_UPSTREAM_UP(node_id)                                                                   \
+	COND_CODE_1(DT_PROP(node_id, upstream),                                                    \
 		    (&&device_is_ready(DEVICE_DT_GET(node_id)) &&                                  \
 		     tt_d2d_link_up(DEVICE_DT_GET(node_id))),                                      \
 		    ())
 
+#define D2D_UPSTREAM_COUNT(node_id) +DT_PROP(node_id, upstream)
+
 /*
- * Every link this die brought up in driver init (load-staged-fw) trained. A die with no D2D tiles
- * described has no way to reach Keraunos at all.
+ * Every link toward Keraunos (upstream) trained in driver init. Downstream links are for the dies
+ * further out and are not needed to reach Keraunos. A die with no upstream D2D tile described has
+ * no way to reach Keraunos at all.
  */
 static bool d2d_links_trained(void)
 {
-#if DT_HAS_COMPAT_STATUS_OKAY(tenstorrent_grendel_d2d)
-	return true DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_TILE_UP);
-#else
-	LOG_ERR("No D2D tiles are described for this die");
-	return false;
-#endif
+	if ((0 DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_UPSTREAM_COUNT)) == 0) {
+		LOG_ERR("No upstream D2D tile is described for this die");
+		return false;
+	}
+	return true DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_UPSTREAM_UP);
 }
 
 /* Ping Keraunos that this chiplet is up in MIS boot, on its own outbound channel */
@@ -115,7 +117,7 @@ void launch_mis(void)
 	}
 
 	/*
-	 * A) The ready ping reaches Keraunos over D2D. Each link tile loaded the staged D2D FW
+	 * A) The ready ping reaches Keraunos over D2D. Each upstream tile loaded the staged D2D FW
 	 * and waited for training during driver init.
 	 */
 	if (!d2d_links_trained()) {

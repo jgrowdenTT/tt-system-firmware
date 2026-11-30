@@ -119,9 +119,10 @@ properties:
     description: |
       Bring this end of the link up from driver init: release the tile's
       resets, load the D2D firmware that the primary die (Keraunos) staged in
-      this SMC's memory over OCCP at TT_D2D_OCCP_STAGE_ADDR, release the
-      Rocket and wait for the link to train, during driver init
-      (TT_D2D_LINK_WAIT_PRIO); tt_d2d_link_up() reports the result. For the
+      this SMC's memory over OCCP at TT_D2D_OCCP_STAGE_ADDR and release the
+      Rocket, during driver init (TT_D2D_LINK_WAIT_PRIO). An upstream tile's
+      link is waited for there, and tt_d2d_link_up() reports the result; a
+      downstream tile is left to train once the die beyond it boots. For the
       remote dies (Mimir, Quasar), whose BL1 Keraunos starts only after
       staging the image.
 
@@ -132,8 +133,8 @@ properties:
       Upstream tiles are brought up and trained before any other tile of the
       die is started, so a die further from Keraunos can only train its link
       to this one once this die's own path to Keraunos is up. A die whose
-      links have all trained can then send to Keraunos without asking any
-      other die.
+      upstream links have trained can then send to Keraunos without asking
+      any other die.
 
   instances:
     type: array

@@ -84,13 +84,16 @@ int tt_d2d_wait_link(const struct device *dev, k_timeout_t timeout);
 uint32_t tt_d2d_progress_code(const struct device *dev);
 
 /**
- * @brief Whether a load-staged-fw tile's link came up during driver init.
+ * @brief Whether a load-staged-fw upstream tile's link came up during driver init.
+ *
+ * Downstream tiles are only started in driver init, not waited for: the die
+ * beyond them checks that link as its own upstream one.
  *
  * @param dev D2D tile device
  *
  * @return true if the link trained, or if this chiplet instance has no die on
  *         the far side of the tile (see the instances property); false if it
- *         did not train, or the tile is not load-staged-fw
+ *         did not train, or the tile is not a load-staged-fw upstream tile
  */
 bool tt_d2d_link_up(const struct device *dev);
 
