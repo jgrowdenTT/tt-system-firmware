@@ -16,12 +16,19 @@
 	init-metadata;
 };
 
+/* QSR1A1: both of every Mimir's tiles face Quasar, the next die toward Keraunos, so both are
+ * upstream. Each loads the D2D FW Keraunos staged and trains in driver init.
+ */
 &d2d0 {
 	status = "okay";
+	load-staged-fw;
+	upstream;
 };
 
 &d2d1 {
 	status = "okay";
+	load-staged-fw;
+	upstream;
 };
 
 / {

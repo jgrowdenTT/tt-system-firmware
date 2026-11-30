@@ -10,6 +10,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/drivers/mbox.h>
 #include <zephyr/drivers/misc/tt_chiplet_remote_boot.h>
+#include <zephyr/drivers/misc/tt_d2d.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 
@@ -50,6 +51,21 @@ static uint32_t ready_pair(void)
 #else
 	return TT_CHIPLET_READY_PAIR_MIMIR(id.instance);
 #endif
+}
+
+#define D2D_TILE_UP(node_id)                                                                       \
+	COND_CODE_1(DT_PROP(node_id, load_staged_fw),                                              \
+		    (&&device_is_ready(DEVICE_DT_GET(node_id)) &&                                  \
+		     tt_d2d_link_up(DEVICE_DT_GET(node_id))),                                      \
+		    ())
+
+/* Every link this die brought up in driver init (load-staged-fw) trained. */
+static bool d2d_links_trained(void)
+{
+#if !DT_HAS_COMPAT_STATUS_OKAY(tenstorrent_grendel_d2d)
+	LOG_WRN("No D2D tiles are described for this die");
+#endif
+	return true DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_TILE_UP);
 }
 
 /* Ping Keraunos that this chiplet is up in MIS boot, on its own outbound channel */
@@ -93,8 +109,14 @@ void launch_mis(void)
 		return;
 	}
 
-	/* A) D2D is brought up from the staged FW and reported trained */
-	LOG_INF("D2D trained (simulated)");
+	/*
+	 * A) The ready ping reaches Keraunos over D2D. Each link tile loaded the staged D2D FW
+	 * and waited for training during driver init.
+	 */
+	if (!d2d_links_trained()) {
+		LOG_ERR("D2D links did not train; Keraunos is unreachable");
+		return;
+	}
 
 	/* C) Tell Keraunos we are in MIS boot and waiting for MIS FW */
 	ret = ping_keraunos_ready(pair);
