@@ -181,7 +181,12 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 		}
 	}
 
-	/* C) OCCP-load each remote's BL1 and the shared D2D FW, then start all of them */
+	/*
+	 * C) OCCP-load each remote's shared D2D FW and BL1 and start it straight away, in
+	 * child order, nearest die first. Each brings up its links in BL1 driver init while
+	 * the next one loads: a die trains toward Keraunos first, then starts the tiles a die
+	 * further out trains against.
+	 */
 	for (size_t i = 0; i < cfg->num_remotes; i++) {
 		const struct tt_chiplet_remote *r = &cfg->remotes[i];
 		const struct fw_bundle_toc_entry *bl1 = &toc->entries[r->bl1_toc_index];
@@ -215,17 +220,9 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 			LOG_ERR("Failed to OCCP-load BL1 on remoteproc[%zu]: %d", i, ret);
 			return ret;
 		}
-	}
 
-	/*
-	 * Start every remote's BL1 only once all of them are loaded, so they bring up
-	 * their D2D tiles together: a link between two remotes (MMK m0 <-> m1) only
-	 * trains once both are up, within the remotes' link timeout.
-	 */
-	for (size_t i = 0; i < cfg->num_remotes; i++) {
-		const struct tt_chiplet_remote *r = &cfg->remotes[i];
-
-		ret = tt_smc_remoteproc_boot(r->remoteproc, toc->entries[r->bl1_toc_index].load_addr);
+		LOG_INF("OCCP boot - remote [%zu]", i);
+		ret = tt_smc_remoteproc_boot(r->remoteproc, bl1->load_addr);
 		if (ret != 0) {
 			LOG_ERR("Failed to OCCP-boot BL1 on remoteproc[%zu]: %d", i, ret);
 			return ret;

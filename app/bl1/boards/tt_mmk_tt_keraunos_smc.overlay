@@ -25,6 +25,9 @@
 		m-bl1-toc-idx = <1>;
 		m-mis-toc-idx = <1>;
 
+		/* Remotes boot in this order, each as soon as it is loaded: m1 first, since m0 reaches
+		 * Keraunos through it.
+		 */
 		mimir_m1: mimir-m1 {
 			chiplet-type = "mimir";
 			smc-remoteproc = <&remoteproc_m1>;
