@@ -75,11 +75,17 @@ void launch_mis(void)
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(chiplet_boot))
 	const struct device *chiplet_boot = DEVICE_DT_GET(DT_NODELABEL(chiplet_boot));
 
-	/* Copy each remote chiplet's MIS image into place and prod it to jump there */
-	int ret = tt_chiplet_remote_boot_launch_mis(chiplet_boot);
+	/* Copy each remote chiplet's MIS image into place and prod it to jump there. That crosses
+	 * D2D, so it is skipped if remote boot failed, e.g. because a link did not train.
+	 */
+	if (!device_is_ready(chiplet_boot)) {
+		LOG_ERR("Remote chiplet boot failed; not launching remote chiplet MIS");
+	} else {
+		int ret = tt_chiplet_remote_boot_launch_mis(chiplet_boot);
 
-	if (ret != 0) {
-		LOG_ERR("Failed to launch remote chiplet MIS: %d", ret);
+		if (ret != 0) {
+			LOG_ERR("Failed to launch remote chiplet MIS: %d", ret);
+		}
 	}
 #endif
 	/* We don't have to copy the image. BUN3 is placed so that we can immediately jump to the
