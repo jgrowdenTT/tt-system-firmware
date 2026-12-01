@@ -69,8 +69,11 @@ tests:
       - tt_mmk/tt_keraunos/smc
       - tt_mmk/tt_mimir/smc
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
       - tt_qsr1a1/tt_mimir/smc
+      - tt_qsr3a2/tt_mimir/smc
       - tt_qsr1a1/tt_quasar/smc
+      - tt_qsr3a2/tt_quasar/smc
       - cdns_swerv/s400/whisper
       - cdns_swerv/s400/pmp/whisper
       - cdns_swerv/s420/whisper
@@ -95,8 +98,11 @@ tests:
       - tt_mmk/tt_keraunos/smc
       - tt_mmk/tt_mimir/smc
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
       - tt_qsr1a1/tt_mimir/smc
+      - tt_qsr3a2/tt_mimir/smc
       - tt_qsr1a1/tt_quasar/smc
+      - tt_qsr3a2/tt_quasar/smc
       - m2gl025_miv
       - adp_xc7k/ae350
       - nrf9280pdk/nrf9280/cpuppr
@@ -113,8 +119,11 @@ tests:
       - tt_mmk/tt_keraunos/smc
       - tt_mmk/tt_mimir/smc
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
       - tt_qsr1a1/tt_mimir/smc
+      - tt_qsr3a2/tt_mimir/smc
       - tt_qsr1a1/tt_quasar/smc
+      - tt_qsr3a2/tt_quasar/smc
     arch_allow: riscv
     filter: CONFIG_RISCV_PRIVILEGED and not CONFIG_NRFX_CLIC
     extra_configs:
