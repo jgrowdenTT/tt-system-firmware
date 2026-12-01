@@ -178,12 +178,15 @@ struct tt_d2d_config {
 	bool disable_sideband;
 	bool load_staged_fw;
 	bool upstream;
+	const uint32_t *upstream_instances; /* NULL: upstream follows the upstream property */
+	size_t num_upstream_instances;
 	const uint32_t *instances; /* NULL: every instance uses this tile */
 	size_t num_instances;
 };
 
 struct tt_d2d_data {
 	bool used;    /* load-staged-fw: this instance has a die on the far side */
+	bool upstream; /* load-staged-fw: on this instance, faces the next die toward Keraunos */
 	bool started; /* load-staged-fw: this end was loaded and released */
 	bool link_up; /* load-staged-fw: trained, or no die on the far side here */
 };
@@ -533,23 +536,42 @@ int tt_d2d_wait_link(const struct device *dev, k_timeout_t timeout)
 }
 
 /* Whether this chiplet instance has a die on the far side of the tile. */
+/* Whether this chiplet instance (CHIP_ID straps) is in a devicetree instance list. */
+static bool tt_d2d_instance_listed(const uint32_t *list, size_t len)
+{
+#ifdef CONFIG_TT_GR_SMC
+	uint8_t instance = gr_smc_get_chipid().instance;
+
+	for (size_t i = 0; i < len; i++) {
+		if (list[i] == instance) {
+			return true;
+		}
+	}
+#else
+	ARG_UNUSED(list);
+	ARG_UNUSED(len);
+#endif
+
+	return false;
+}
+
 static bool tt_d2d_used_here(const struct tt_d2d_config *config)
 {
 	if (config->instances == NULL) {
 		return true;
 	}
 
-#ifdef CONFIG_TT_GR_SMC
-	uint8_t instance = gr_smc_get_chipid().instance;
+	return tt_d2d_instance_listed(config->instances, config->num_instances);
+}
 
-	for (size_t i = 0; i < config->num_instances; i++) {
-		if (config->instances[i] == instance) {
-			return true;
-		}
+/* upstream-instances, when given, says on which instances the tile is upstream. */
+static bool tt_d2d_upstream_here(const struct tt_d2d_config *config)
+{
+	if (config->upstream_instances == NULL) {
+		return config->upstream;
 	}
-#endif
 
-	return false;
+	return tt_d2d_instance_listed(config->upstream_instances, config->num_upstream_instances);
 }
 
 /*
@@ -595,6 +617,13 @@ bool tt_d2d_link_up(const struct device *dev)
 	return data->link_up;
 }
 
+bool tt_d2d_is_upstream(const struct device *dev)
+{
+	const struct tt_d2d_data *data = dev->data;
+
+	return data->used && data->upstream;
+}
+
 static int tt_d2d_init(const struct device *dev)
 {
 	const struct tt_d2d_config *config = dev->config;
@@ -627,6 +656,7 @@ static int tt_d2d_init(const struct device *dev)
 
 		/* Brought up by tt_d2d_bring_up_staged_links(), once every tile has initialised */
 		data->used = tt_d2d_used_here(config);
+		data->upstream = tt_d2d_upstream_here(config);
 		if (!data->used) {
 			LOG_INF("%s: no die on the far side on this instance, not brought up",
 				dev->name);
@@ -655,15 +685,28 @@ static int tt_d2d_init(const struct device *dev)
 #define TT_D2D_INSTANCES(inst)                                                                     \
 	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, instances), (tt_d2d_instances_##inst), (NULL))
 
+#define TT_D2D_UPSTREAM_INSTANCES(inst)                                                            \
+	COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, upstream_instances),                               \
+		    (tt_d2d_upstream_instances_##inst), (NULL))
+
 #define TT_D2D_INIT(inst)                                                                          \
 	BUILD_ASSERT(IS_ENABLED(CONFIG_TT_GR_SMC) || !DT_INST_NODE_HAS_PROP(inst, instances),      \
 		     "instances needs CONFIG_TT_GR_SMC to read the chiplet instance");             \
+	BUILD_ASSERT(IS_ENABLED(CONFIG_TT_GR_SMC) ||                                               \
+			     !DT_INST_NODE_HAS_PROP(inst, upstream_instances),                     \
+		     "upstream-instances needs CONFIG_TT_GR_SMC to read the chiplet instance");    \
+	BUILD_ASSERT(!(DT_INST_PROP(inst, upstream) &&                                             \
+		       DT_INST_NODE_HAS_PROP(inst, upstream_instances)),                           \
+		     "set either upstream or upstream-instances, not both");                       \
 	BUILD_ASSERT(TT_D2D_SMN ? DT_INST_NODE_HAS_PROP(inst, smn_coord)                          \
 				: DT_INST_REG_HAS_IDX(inst, 0),                                    \
 		     "a Quasar D2D tile needs smn-coord, any other needs reg");                    \
 	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, instances),                                         \
 		   (static const uint32_t tt_d2d_instances_##inst[] =                              \
 			    DT_INST_PROP(inst, instances);))                                       \
+	IF_ENABLED(DT_INST_NODE_HAS_PROP(inst, upstream_instances),                                \
+		   (static const uint32_t tt_d2d_upstream_instances_##inst[] =                     \
+			    DT_INST_PROP(inst, upstream_instances);))                              \
 	static struct tt_d2d_data tt_d2d_data_##inst;                                              \
 	static const struct tt_d2d_config tt_d2d_config_##inst = {                                 \
 		.base = COND_CODE_1(DT_INST_REG_HAS_IDX(inst, 0), (DT_INST_REG_ADDR(inst)), (0)),   \
@@ -683,6 +726,8 @@ static int tt_d2d_init(const struct device *dev)
 		.disable_sideband = DT_INST_PROP(inst, disable_sideband),                          \
 		.load_staged_fw = DT_INST_PROP(inst, load_staged_fw),                              \
 		.upstream = DT_INST_PROP(inst, upstream),                                          \
+		.upstream_instances = TT_D2D_UPSTREAM_INSTANCES(inst),                             \
+		.num_upstream_instances = DT_INST_PROP_LEN_OR(inst, upstream_instances, 0),        \
 		.instances = TT_D2D_INSTANCES(inst),                                               \
 		.num_instances = DT_INST_PROP_LEN_OR(inst, instances, 0),                          \
 	};                                                                                         \
@@ -702,7 +747,7 @@ static const struct device *const tt_d2d_staged[] = {
 	DT_INST_FOREACH_STATUS_OKAY(TT_D2D_STAGED_DEV) NULL};
 
 /*
- * Start every used load-staged-fw tile whose upstream property matches. For the
+ * Start every used load-staged-fw tile whose direction on this instance matches. For the
  * upstream phase, then wait for all of their links against one deadline:
  * starting them all before waiting keeps one tile from holding up another.
  * Downstream links are not waited for; the die on their far side waits for
@@ -714,10 +759,9 @@ static int tt_d2d_staged_phase(bool upstream)
 
 	for (size_t i = 0; tt_d2d_staged[i] != NULL; i++) {
 		const struct device *dev = tt_d2d_staged[i];
-		const struct tt_d2d_config *config = dev->config;
 		struct tt_d2d_data *data = dev->data;
 
-		if (data->used && (config->upstream == upstream)) {
+		if (data->used && (data->upstream == upstream)) {
 			int ret = tt_d2d_bring_up_staged(dev);
 
 			if (ret != 0) {
@@ -734,10 +778,9 @@ static int tt_d2d_staged_phase(bool upstream)
 
 	for (size_t i = 0; tt_d2d_staged[i] != NULL; i++) {
 		const struct device *dev = tt_d2d_staged[i];
-		const struct tt_d2d_config *config = dev->config;
 		struct tt_d2d_data *data = dev->data;
 
-		if (!data->started || (config->upstream != upstream)) {
+		if (!data->started || (data->upstream != upstream)) {
 			continue;
 		}
 
