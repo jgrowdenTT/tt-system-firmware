@@ -20,6 +20,7 @@
 		/* BOW_WEST[0] */
 		d2d0: d2d-0 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <0 1>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -28,6 +29,7 @@
 		/* BOW_WEST[1] */
 		d2d1: d2d-1 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <0 2>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -36,6 +38,7 @@
 		/* BOW_WEST[2] */
 		d2d2: d2d-2 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <0 3>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -44,6 +47,7 @@
 		/* BOW_WEST[3] */
 		d2d3: d2d-3 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <0 4>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -52,6 +56,7 @@
 		/* BOW_NORTH[0] */
 		d2d4: d2d-4 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <1 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -60,6 +65,7 @@
 		/* BOW_NORTH[1] */
 		d2d5: d2d-5 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <2 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -68,6 +74,7 @@
 		/* BOW_NORTH[2] */
 		d2d6: d2d-6 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <3 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -76,6 +83,7 @@
 		/* BOW_NORTH[3] */
 		d2d7: d2d-7 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <4 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -84,6 +92,7 @@
 		/* BOW_NORTH[4] */
 		d2d8: d2d-8 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <5 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -92,6 +101,7 @@
 		/* BOW_NORTH[5] */
 		d2d9: d2d-9 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <6 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -100,6 +110,7 @@
 		/* BOW_NORTH[6] */
 		d2d10: d2d-10 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <7 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -108,6 +119,7 @@
 		/* BOW_NORTH[7] */
 		d2d11: d2d-11 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <8 5>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -116,6 +128,7 @@
 		/* BOW_EAST[0] */
 		d2d12: d2d-12 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <9 4>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -124,6 +137,7 @@
 		/* BOW_EAST[1] */
 		d2d13: d2d-13 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <9 3>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -132,6 +146,7 @@
 		/* BOW_EAST[2] */
 		d2d14: d2d-14 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <9 2>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -140,6 +155,7 @@
 		/* BOW_EAST[3] */
 		d2d15: d2d-15 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <9 1>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -148,6 +164,7 @@
 		/* BOW_SOUTH[0] */
 		d2d16: d2d-16 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <8 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -156,6 +173,7 @@
 		/* BOW_SOUTH[1] */
 		d2d17: d2d-17 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <7 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -164,6 +182,7 @@
 		/* BOW_SOUTH[2] */
 		d2d18: d2d-18 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <6 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -172,6 +191,7 @@
 		/* BOW_SOUTH[3] */
 		d2d19: d2d-19 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <5 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -180,6 +200,7 @@
 		/* BOW_SOUTH[4] */
 		d2d20: d2d-20 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <4 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -188,6 +209,7 @@
 		/* BOW_SOUTH[5] */
 		d2d21: d2d-21 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <3 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -196,6 +218,7 @@
 		/* BOW_SOUTH[6] */
 		d2d22: d2d-22 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <2 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";
@@ -204,6 +227,7 @@
 		/* BOW_SOUTH[7] */
 		d2d23: d2d-23 {
 			compatible = "tenstorrent,grendel-d2d";
+			ss-cold-reset-bit = <1>;
 			smn-coord = <1 0>;
 			apb-clk-period-ps = <4000>;
 			status = "disabled";

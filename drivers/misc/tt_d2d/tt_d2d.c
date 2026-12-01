@@ -182,6 +182,7 @@ struct tt_d2d_config {
 	size_t num_upstream_instances;
 	const uint32_t *instances; /* NULL: every instance uses this tile */
 	size_t num_instances;
+	uint8_t ss_cold_reset_bit; /* SS_COLD_RESET_N bit holding the tile in cold reset */
 };
 
 struct tt_d2d_data {
@@ -216,6 +217,24 @@ static inline void tt_d2d_cfg_write(const struct tt_d2d_config *config, tCONFIG_
 	tt_d2d_wr32(config, TT_D2D_SRAM_OFFSET + TT_D2D_CFG_PARM_OFFSET(parm), value);
 }
 
+/*
+ * SMC reset unit SS_COLD_RESET_N (tt_smc tt_reset_unit_master): one cold reset_n
+ * per subsystem, all asserted at power-on, and left asserted by the boot ROM. A
+ * tile does not answer, its strap block included, until its bit is set; on Quasar
+ * the bit is the SMN that reaches the tile. Read-modify-write, as the Sival SDK's
+ * smc_release_reset() does, since other subsystems share the register.
+ */
+#define TT_D2D_SS_COLD_RESET_N_ADDR 0xC0002040UL
+
+static void tt_d2d_release_cold_reset(const struct tt_d2d_config *config)
+{
+	unsigned int key = irq_lock();
+
+	sys_write32(sys_read32(TT_D2D_SS_COLD_RESET_N_ADDR) | BIT(config->ss_cold_reset_bit),
+		    TT_D2D_SS_COLD_RESET_N_ADDR);
+	irq_unlock(key);
+}
+
 #if TT_D2D_SMN
 /*
  * A Quasar tile has no strap block: its SMN node's SMN_SLV_TILE_RESET drives
@@ -228,6 +247,7 @@ int tt_d2d_reset_release(const struct device *dev)
 	const struct tt_d2d_config *config = dev->config;
 	SMN_SMN_SLV_BLOCK_SMN_SLV_TILE_RESET_reg_u reset;
 
+	tt_d2d_release_cold_reset(config);
 	reset.val = smn_read64_blocking(config->smn_x, config->smn_y, TT_D2D_TILE_RESET_OFFSET);
 	reset.f.d2d_reset_n = 0xFF;
 	smn_write64_unicast(config->smn_x, config->smn_y, TT_D2D_TILE_RESET_OFFSET, reset.val);
@@ -243,6 +263,8 @@ int tt_d2d_reset_release(const struct device *dev)
 	const struct tt_d2d_config *config = dev->config;
 	uintptr_t strap = config->base + TT_D2D_STRAP_RESET_OFFSET;
 	TT_D2D_STRAP_RESET_reg_u reset = {.val = 0};
+
+	tt_d2d_release_cold_reset(config);
 
 	/*
 	 * One reset per write, in the order the hardware requires, so each is
@@ -715,6 +737,7 @@ static int tt_d2d_init(const struct device *dev)
 		.dma_dev = TT_D2D_DMA_DEV(inst),                                                   \
 		.dma_channel = TT_D2D_DMA_CHANNEL(inst),                                           \
 		.sram_size = DT_INST_PROP(inst, sram_size),                                        \
+		.ss_cold_reset_bit = DT_INST_PROP(inst, ss_cold_reset_bit),                        \
 		.bits_per_channel = DT_INST_PROP(inst, bits_per_channel),                          \
 		.refclk_period_ns = DT_INST_PROP(inst, refclk_period_ns),                          \
 		.apb_clk_period_ps = DT_INST_PROP(inst, apb_clk_period_ps),                        \
