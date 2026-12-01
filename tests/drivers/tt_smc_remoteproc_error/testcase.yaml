@@ -7,4 +7,5 @@ tests:
     platform_allow:
       - tt_mmk/tt_keraunos/smc
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
     harness: ztest
