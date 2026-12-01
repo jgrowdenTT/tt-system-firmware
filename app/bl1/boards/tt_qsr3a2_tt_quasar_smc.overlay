@@ -1,0 +1,169 @@
+/*
+ * Copyright (c) 2026 Tenstorrent AI ULC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* BL1 starts 128KB from the end of ram0; text+data fit in the first 64KB.
+ * The window stops short of vuart_ram so the console buffer is left alone.
+ */
+&ram0 {
+	reg = <0x0 0xc013b000 0x0 0x1d000>;
+};
+
+/* First stage to run on Quasar, so it puts the persistent vuart into a known state */
+&vuart0 {
+	init-metadata;
+};
+
+/* QSR3A2: one image serves q0, q1 and q2 (CHIP_ID straps 0-2), whose links differ. d2dN is
+ * BOW_WEST[N] for N < 4, BOW_NORTH[N - 4] for N < 12, BOW_EAST[N - 12] for N < 16 and
+ * BOW_SOUTH[N - 16] above that.
+ *
+ *            q0                     q1                     q2
+ * d2d2-3     m5 (mim01)             m4 (mim11)             m3 (mim21)
+ * d2d4-7     k1 BOW[3..0]           q0.BOW_SOUTH[7..4] UP  q1.BOW_SOUTH[7..4] UP
+ * d2d8       -                      q0.BOW_SOUTH[3] UP     q1.BOW_SOUTH[3] UP
+ * d2d9-11    k0 BOW[4..2] UP        q0.BOW_SOUTH[2..0] UP  q1.BOW_SOUTH[2..0] UP
+ * d2d12      k0 BOW[0] UP           -                      -
+ * d2d14-15   m0 (mim00)             m1 (mim10)             m2 (mim20)
+ * d2d16-23   q1.BOW_NORTH[7..0]     q2.BOW_NORTH[7..0]     -
+ *
+ * UP tiles face the next die toward k0 and train in driver init before the rest start. k1 is
+ * booted by k0 and reaches it through q0, so d2d4-7 are downstream on q0 but upstream on q1 and
+ * q2 (upstream-instances). Each tile loads the D2D FW k0 staged.
+ */
+
+&d2d2 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d3 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d4 {
+	status = "okay";
+	load-staged-fw;
+	upstream-instances = <1 2>;
+};
+
+&d2d5 {
+	status = "okay";
+	load-staged-fw;
+	upstream-instances = <1 2>;
+};
+
+&d2d6 {
+	status = "okay";
+	load-staged-fw;
+	upstream-instances = <1 2>;
+};
+
+&d2d7 {
+	status = "okay";
+	load-staged-fw;
+	upstream-instances = <1 2>;
+};
+
+&d2d8 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+	instances = <1 2>;
+};
+
+&d2d9 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d10 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d11 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d12 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+	instances = <0>;
+};
+
+&d2d14 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d15 {
+	status = "okay";
+	load-staged-fw;
+};
+
+&d2d16 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&d2d17 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&d2d18 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&d2d19 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&d2d20 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&d2d21 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&d2d22 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&d2d23 {
+	status = "okay";
+	load-staged-fw;
+	instances = <0 1>;
+};
+
+&{/soc} {
+	/* Quasar SPA view of k0's mbox0 */
+	k_mbox: mbox@1202018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x12 0x02018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+};
