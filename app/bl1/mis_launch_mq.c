@@ -53,26 +53,39 @@ static uint32_t ready_pair(void)
 #endif
 }
 
-#define D2D_UPSTREAM_UP(node_id)                                                                   \
-	COND_CODE_1(DT_PROP(node_id, upstream),                                                    \
-		    (&&device_is_ready(DEVICE_DT_GET(node_id)) &&                                  \
-		     tt_d2d_link_up(DEVICE_DT_GET(node_id))),                                      \
-		    ())
+#define D2D_DEV(node_id) DEVICE_DT_GET(node_id),
 
-#define D2D_UPSTREAM_COUNT(node_id) +DT_PROP(node_id, upstream)
+static const struct device *const d2d_devs[] = {
+	DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_DEV)};
 
 /*
  * Every link toward Keraunos (upstream) trained in driver init. Downstream links are for the dies
- * further out and are not needed to reach Keraunos. A die with no upstream D2D tile described has
- * no way to reach Keraunos at all.
+ * further out and are not needed to reach Keraunos. Which tiles are upstream can depend on the
+ * chiplet instance (upstream-instances), so it is asked of each tile rather than read from the
+ * devicetree. A die with no upstream D2D tile has no way to reach Keraunos at all.
  */
 static bool d2d_links_trained(void)
 {
-	if ((0 DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_UPSTREAM_COUNT)) == 0) {
-		LOG_ERR("No upstream D2D tile is described for this die");
+	size_t upstream = 0;
+
+	for (size_t i = 0; i < ARRAY_SIZE(d2d_devs); i++) {
+		const struct device *dev = d2d_devs[i];
+
+		if (!device_is_ready(dev) || !tt_d2d_is_upstream(dev)) {
+			continue;
+		}
+		upstream++;
+		if (!tt_d2d_link_up(dev)) {
+			LOG_ERR("%s: upstream link did not train", dev->name);
+			return false;
+		}
+	}
+
+	if (upstream == 0) {
+		LOG_ERR("No upstream D2D tile is used on this die");
 		return false;
 	}
-	return true DT_FOREACH_STATUS_OKAY(tenstorrent_grendel_d2d, D2D_UPSTREAM_UP);
+	return true;
 }
 
 /* Ping Keraunos that this chiplet is up in MIS boot, on its own outbound channel */
