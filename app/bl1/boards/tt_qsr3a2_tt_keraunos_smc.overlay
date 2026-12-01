@@ -1,0 +1,285 @@
+/*
+ * Copyright (c) 2026 Tenstorrent AI ULC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* BL1 starts 128KB from the end of ram0; text+data fit in the first 64KB ,
+ * bss/noinit spill into the adjacent memory that BL0P5 occupied (safe to reuse).
+ * The window stops short of vuart_ram so the console buffer is left alone.
+ */
+&ram0 {
+	reg = <0x0 0xc013b000 0x0 0x1d000>;
+};
+
+/ {
+	/* k0 (ker00) is the primary chiplet and orchestrates the boot: it loads every other
+	 * SMC, k1 included, over I3C and hands each its MIS image.
+	 */
+	chiplet_boot: chiplet-remote-boot {
+		compatible = "tenstorrent,chiplet-remote-boot";
+		ready-mbox = <&mbox0>;
+		/* This die's ends of the links to q0: BOW[4,3,2] face q0.BOW_NORTH[5..7] and BOW[0]
+		 * faces q0.BOW_EAST[0]. BOW[1] is not connected. q0 trains all four before it brings
+		 * up any of its other links, so every one is started here.
+		 */
+		d2ds = <&d2d0 &d2d2 &d2d3 &d2d4>;
+		d2d-fw-toc-index = <2>;
+		gddr-params-toc-index = <3>;
+
+		/* BUN2: 0 = k0 BL1, 1 = Mimir BL1, 2 = D2D FW, 3 = GDDR params, 4 = Quasar BL1,
+		 * 5 = k1 BL1. BUN3: 0 = k0 MIS, 1 = Mimir MIS, 2 = Quasar MIS, 3 = k1 MIS.
+		 */
+		m-bl1-toc-idx = <1>;
+		m-mis-toc-idx = <1>;
+		q-bl1-toc-idx = <4>;
+		q-mis-toc-idx = <2>;
+		k-bl1-toc-idx = <5>;
+		k-mis-toc-idx = <3>;
+
+		/* Remotes boot in this order, each as soon as it is loaded, nearest die first: every
+		 * die reaches k0 through q0, and a die trains toward k0 before the next one out does.
+		 */
+		/* q0 first: every other die reaches k0 through it; PID 0x0a7c0013f006 */
+		quasar_q0: quasar-q0 {
+			chiplet-type = "quasar";
+			smc-remoteproc = <&remoteproc_q0>;
+			mis-mbox = <&q0_mbox>;
+			mis-spa-base = <0x19 0xD8000000>;
+			ready-pair = <16>;
+		};
+
+		/* q1 trains toward q0; PID 0x0a7c0013f007 */
+		quasar_q1: quasar-q1 {
+			chiplet-type = "quasar";
+			smc-remoteproc = <&remoteproc_q1>;
+			mis-mbox = <&q1_mbox>;
+			mis-spa-base = <0x1b 0xD8000000>;
+			ready-pair = <17>;
+		};
+
+		/* q2 trains toward q1; PID 0x0a7c0013f008 */
+		quasar_q2: quasar-q2 {
+			chiplet-type = "quasar";
+			smc-remoteproc = <&remoteproc_q2>;
+			mis-mbox = <&q2_mbox>;
+			mis-spa-base = <0x1d 0xD8000000>;
+			ready-pair = <18>;
+		};
+
+		/* k1 hangs off q0.BOW_NORTH[0..3]; PID 0x0a7c0013f009 */
+		keraunos_k1: keraunos-k1 {
+			chiplet-type = "keraunos";
+			smc-remoteproc = <&remoteproc_k1>;
+			mis-mbox = <&k1_mbox>;
+			mis-spa-base = <0x12 0x22000000>;
+			ready-pair = <29>;
+		};
+
+		/* mim00, q0.BOW_EAST[2..3]; PID 0x0a7c0013f000 */
+		mimir_m0: mimir-m0 {
+			chiplet-type = "mimir";
+			smc-remoteproc = <&remoteproc_m0>;
+			mis-mbox = <&m0_mbox>;
+			mis-spa-base = <0x13 0x00000000>;
+			ready-pair = <0>;
+		};
+
+		/* mim01, q0.BOW_WEST[2..3]; PID 0x0a7c0013f005 */
+		mimir_m5: mimir-m5 {
+			chiplet-type = "mimir";
+			smc-remoteproc = <&remoteproc_m5>;
+			mis-mbox = <&m5_mbox>;
+			mis-spa-base = <0x13 0x28000000>;
+			ready-pair = <5>;
+		};
+
+		/* mim10, q1.BOW_EAST[2..3]; PID 0x0a7c0013f001 */
+		mimir_m1: mimir-m1 {
+			chiplet-type = "mimir";
+			smc-remoteproc = <&remoteproc_m1>;
+			mis-mbox = <&m1_mbox>;
+			mis-spa-base = <0x13 0x08000000>;
+			ready-pair = <1>;
+		};
+
+		/* mim11, q1.BOW_WEST[2..3]; PID 0x0a7c0013f004 */
+		mimir_m4: mimir-m4 {
+			chiplet-type = "mimir";
+			smc-remoteproc = <&remoteproc_m4>;
+			mis-mbox = <&m4_mbox>;
+			mis-spa-base = <0x13 0x20000000>;
+			ready-pair = <4>;
+		};
+
+		/* mim20, q2.BOW_EAST[2..3]; PID 0x0a7c0013f002 */
+		mimir_m2: mimir-m2 {
+			chiplet-type = "mimir";
+			smc-remoteproc = <&remoteproc_m2>;
+			mis-mbox = <&m2_mbox>;
+			mis-spa-base = <0x13 0x10000000>;
+			ready-pair = <2>;
+		};
+
+		/* mim21, q2.BOW_WEST[2..3]; PID 0x0a7c0013f003 */
+		mimir_m3: mimir-m3 {
+			chiplet-type = "mimir";
+			smc-remoteproc = <&remoteproc_m3>;
+			mis-mbox = <&m3_mbox>;
+			mis-spa-base = <0x13 0x18000000>;
+			ready-pair = <3>;
+		};
+	};
+
+	grendel_i3c_controller_m0: grendel-i3c-controller-m0 {
+		compatible = "tenstorrent,grendel-i3c-controller";
+		i3c-device = <&remoteproc_m0>;
+	};
+
+	grendel_i3c_controller_m1: grendel-i3c-controller-m1 {
+		compatible = "tenstorrent,grendel-i3c-controller";
+		i3c-device = <&remoteproc_m1>;
+	};
+};
+
+&remoteproc_m0 {
+	status = "okay";
+};
+
+&remoteproc_m1 {
+	status = "okay";
+};
+
+&remoteproc_m2 {
+	status = "okay";
+};
+
+&remoteproc_m3 {
+	status = "okay";
+};
+
+&remoteproc_m4 {
+	status = "okay";
+};
+
+&remoteproc_m5 {
+	status = "okay";
+};
+
+&remoteproc_q0 {
+	status = "okay";
+};
+
+&remoteproc_q1 {
+	status = "okay";
+};
+
+&remoteproc_q2 {
+	status = "okay";
+};
+
+&remoteproc_k1 {
+	status = "okay";
+};
+
+&d2d0 {
+	status = "okay";
+};
+
+&d2d2 {
+	status = "okay";
+};
+
+&d2d3 {
+	status = "okay";
+};
+
+&d2d4 {
+	status = "okay";
+};
+
+&{/soc} {
+	host_boot_state: scratch-reg@c0010160 {
+		/* SCRATCH[12] */
+		compatible = "tenstorrent,scratch-reg";
+		reg = <0x0 0xc0010160 0x0 0x4>;
+		status = "okay";
+	};
+
+	bundle_validation: scratch-reg@c0010150 {
+		/* SCRATCH[10] */
+		compatible = "tenstorrent,scratch-reg";
+		reg = <0x0 0xc0010150 0x0 0x4>;
+		status = "okay";
+	};
+
+	k1_mbox: mbox@1222018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x12 0x22018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	m0_mbox: mbox@1300018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x13 0x00018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	m1_mbox: mbox@1308018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x13 0x08018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	m2_mbox: mbox@1310018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x13 0x10018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	m3_mbox: mbox@1318018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x13 0x18018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	m4_mbox: mbox@1320018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x13 0x20018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	m5_mbox: mbox@1328018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x13 0x28018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	q0_mbox: mbox@19d8018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x19 0xd8018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	q1_mbox: mbox@1bd8018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x1b 0xd8018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+
+	q2_mbox: mbox@1dd8018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x1d 0xd8018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+};
