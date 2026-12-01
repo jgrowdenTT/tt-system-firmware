@@ -1,0 +1,62 @@
+/*
+ * Copyright (c) 2026 Tenstorrent AI ULC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* k1 (ker01) BL1, built with FILE_SUFFIX=k1. k0 loads it over I3C, as it does every other
+ * remote, so it lives where the other remotes' BL1 does.
+ *
+ * BL1 starts 128KB from the end of ram0; text+data fit in the first 64KB.
+ * The window stops short of vuart_ram so the console buffer is left alone.
+ */
+&ram0 {
+	reg = <0x0 0xc013b000 0x0 0x1d000>;
+};
+
+/* First stage to run on k1, so it puts the persistent vuart into a known state */
+&vuart0 {
+	init-metadata;
+};
+
+/* PCIe is only bonded out on k0 */
+&pcie0 {
+	status = "disabled";
+};
+
+/* QSR3A2: BOW[0..3] face q0.BOW_NORTH[3..0], the way toward k0, so they are upstream. BOW[4] is
+ * not connected. Each loads the D2D FW k0 staged and trains in driver init.
+ */
+&d2d0 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d1 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d2 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&d2d3 {
+	status = "okay";
+	load-staged-fw;
+	upstream;
+};
+
+&{/soc} {
+	/* k1 SPA view of k0's mbox0 */
+	k_mbox: mbox@1202018000 {
+		compatible = "tenstorrent,grendel-mbox";
+		reg = <0x12 0x02018000 0x0 0x20000>;
+		channel-pairs = <32>;
+		#mbox-cells = <1>;
+	};
+};
