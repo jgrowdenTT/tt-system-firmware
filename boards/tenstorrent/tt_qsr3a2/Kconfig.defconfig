@@ -1,0 +1,33 @@
+# Copyright (c) 2026 Tenstorrent AI ULC
+# SPDX-License-Identifier: Apache-2.0
+
+if BOARD_TT_QSR3A2
+
+config SYS_CLOCK_TICKS_PER_SEC
+	default 1000
+
+config SYS_CLOCK_HW_CYCLES_PER_SEC
+	default 1000000
+
+# QSR3.A2 chains Quasars (q0 -> q1 -> q2): a die's upstream links train only once the die above
+# has trained its own and started its downstream tiles, one D2D FW load at a time (12 on q1).
+# 5 s is not enough for q2 under ttsim, where each load takes about 0.5 s.
+config TT_D2D_LINK_TIMEOUT_MS
+	default 20000
+
+if LOG
+
+# Do not enable Tenstorrent virtual logging backend by default on QSR3A2.
+# Use UART_TT_VIRT + shell unless an app explicitly opts in.
+config LOG_BACKEND_TT_VIRT
+	bool
+	default n
+
+choice LOG_MODE
+	default LOG_MODE_MINIMAL if LOG_DEFAULT_MINIMAL
+	default LOG_MODE_IMMEDIATE
+endchoice
+
+endif
+
+endif # BOARD_TT_QSR3A2
