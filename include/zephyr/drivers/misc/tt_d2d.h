@@ -97,4 +97,16 @@ uint32_t tt_d2d_progress_code(const struct device *dev);
  */
 bool tt_d2d_link_up(const struct device *dev);
 
+/**
+ * @brief Whether a load-staged-fw tile is upstream (faces the next die toward Keraunos) on this
+ *        chiplet instance.
+ *
+ * Follows the upstream-instances property when the tile has one, the upstream property otherwise.
+ *
+ * @param dev D2D tile device
+ *
+ * @return true if the tile is used on this instance and is upstream here
+ */
+bool tt_d2d_is_upstream(const struct device *dev);
+
 #endif /* ZEPHYR_INCLUDE_DRIVERS_MISC_TT_D2D_H_ */

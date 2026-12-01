@@ -136,6 +136,16 @@ properties:
       upstream links have trained can then send to Keraunos without asking
       any other die.
 
+  upstream-instances:
+    type: array
+    description: |
+      With load-staged-fw, the chiplet instances (CHIP_ID straps) on which this
+      tile is upstream; on every other instance that uses it, it is downstream.
+      For a tile whose direction differs between instances that share one BL1
+      image, e.g. QSR3.A2 Quasar d2d4-7, which face Keraunos k1 (downstream) on
+      q0 but the Quasar above (upstream) on q1 and q2. Mutually exclusive with
+      upstream.
+
   instances:
     type: array
     description: |
