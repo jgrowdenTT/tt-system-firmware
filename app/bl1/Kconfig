@@ -1,0 +1,14 @@
+# Copyright (c) 2026 Tenstorrent AI ULC
+# SPDX-License-Identifier: Apache-2.0
+
+config BL1_REMOTE_KERAUNOS
+	bool "BL1 for a secondary Keraunos booted by the primary"
+	depends on SOC_TT_KERAUNOS_SMC
+	help
+	  Build BL1 for a Keraunos that is not the primary chiplet (e.g. QSR3.A2 k1).
+	  The primary Keraunos (k0, which owns PCIe) loads it over I3C like a Mimir
+	  or Quasar BL1: it trains its links toward k0, pings k0 on its ready pair
+	  and jumps to the MIS image k0 copies in. Without it, a Keraunos BL1 is the
+	  primary's, which takes its bundles from the host.
+
+source "Kconfig.zephyr"

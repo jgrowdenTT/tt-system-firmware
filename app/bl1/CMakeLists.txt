@@ -8,7 +8,10 @@ project(app LANGUAGES C)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/git_version.cmake)
 
 target_sources(app PRIVATE main.c)
-if(CONFIG_SOC_TT_KERAUNOS_SMC)
+if(CONFIG_BL1_REMOTE_KERAUNOS)
+    # A secondary Keraunos (QSR3.A2 k1) is booted by the primary Keraunos like a Mimir or Quasar
+    target_sources(app PRIVATE mis_launch_mq.c)
+elseif(CONFIG_SOC_TT_KERAUNOS_SMC)
     target_sources(app PRIVATE mis_launch_k.c)
 elseif(CONFIG_SOC_TT_MIMIR_SMC)
     target_sources(app PRIVATE mis_launch_mq.c)
