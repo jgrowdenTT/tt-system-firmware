@@ -43,11 +43,13 @@ BUILD_ASSERT(CONFIG_TT_CHIPLET_REMOTE_BOOT_INIT_PRIO > CONFIG_TT_D2D_INIT_PRIO,
 enum tt_chiplet_type {
 	TT_CHIPLET_TYPE_MIMIR,
 	TT_CHIPLET_TYPE_QUASAR,
+	TT_CHIPLET_TYPE_KERAUNOS,
 };
 
 static const char *const tt_chiplet_type_names[] = {
 	[TT_CHIPLET_TYPE_MIMIR] = "mimir",
 	[TT_CHIPLET_TYPE_QUASAR] = "quasar",
+	[TT_CHIPLET_TYPE_KERAUNOS] = "keraunos",
 };
 
 /* One remote chiplet, from its child node */
@@ -312,8 +314,8 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 
 /*
  * A child's own TOC index wins. Otherwise the parent's default for the child's chiplet type
- * applies: m-*-toc-idx for "mimir", q-*-toc-idx for "quasar". TT_CHIPLET_REMOTE_ASSERT rejects
- * a child that has neither.
+ * applies: m-*-toc-idx for "mimir", q-*-toc-idx for "quasar", k-*-toc-idx for "keraunos".
+ * TT_CHIPLET_REMOTE_ASSERT rejects a child that has neither.
  */
 #define TT_PASTE_(a, b) a##b
 #define TT_PASTE(a, b) TT_PASTE_(a, b)
@@ -322,6 +324,8 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 #define TT_CHIPLET_DEFAULT_BL1_QUASAR(node_id) DT_PROP_OR(DT_PARENT(node_id), q_bl1_toc_idx, 0)
 #define TT_CHIPLET_DEFAULT_MIS_MIMIR(node_id) DT_PROP_OR(DT_PARENT(node_id), m_mis_toc_idx, 0)
 #define TT_CHIPLET_DEFAULT_MIS_QUASAR(node_id) DT_PROP_OR(DT_PARENT(node_id), q_mis_toc_idx, 0)
+#define TT_CHIPLET_DEFAULT_BL1_KERAUNOS(node_id) DT_PROP_OR(DT_PARENT(node_id), k_bl1_toc_idx, 0)
+#define TT_CHIPLET_DEFAULT_MIS_KERAUNOS(node_id) DT_PROP_OR(DT_PARENT(node_id), k_mis_toc_idx, 0)
 
 #define TT_CHIPLET_HAS_DEFAULT_BL1_MIMIR(node_id)                                                  \
 	DT_NODE_HAS_PROP(DT_PARENT(node_id), m_bl1_toc_idx)
@@ -331,6 +335,10 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 	DT_NODE_HAS_PROP(DT_PARENT(node_id), m_mis_toc_idx)
 #define TT_CHIPLET_HAS_DEFAULT_MIS_QUASAR(node_id)                                                 \
 	DT_NODE_HAS_PROP(DT_PARENT(node_id), q_mis_toc_idx)
+#define TT_CHIPLET_HAS_DEFAULT_BL1_KERAUNOS(node_id)                                               \
+	DT_NODE_HAS_PROP(DT_PARENT(node_id), k_bl1_toc_idx)
+#define TT_CHIPLET_HAS_DEFAULT_MIS_KERAUNOS(node_id)                                               \
+	DT_NODE_HAS_PROP(DT_PARENT(node_id), k_mis_toc_idx)
 
 #define TT_CHIPLET_BL1_TOC_INDEX(node_id)                                                          \
 	COND_CODE_1(DT_NODE_HAS_PROP(node_id, bl1_toc_index),                                      \
