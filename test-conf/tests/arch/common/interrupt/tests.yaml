@@ -42,8 +42,11 @@ tests:
       - tt_mmk/tt_keraunos/smc
       - tt_mmk/tt_mimir/smc
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
       - tt_qsr1a1/tt_mimir/smc
+      - tt_qsr3a2/tt_mimir/smc
       - tt_qsr1a1/tt_quasar/smc
+      - tt_qsr3a2/tt_quasar/smc
       # whisper does not support writing to MIP register to trigger interrupts
       - cdns_swerv/s400/whisper
       - cdns_swerv/s400/pmp/whisper
@@ -75,8 +78,11 @@ tests:
       - tt_mmk/tt_keraunos/smc
       - tt_mmk/tt_mimir/smc
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
       - tt_qsr1a1/tt_mimir/smc
+      - tt_qsr3a2/tt_mimir/smc
       - tt_qsr1a1/tt_quasar/smc
+      - tt_qsr3a2/tt_quasar/smc
       # whisper does not support writing to MIP register to trigger interrupts
       - cdns_swerv/s400/whisper
       - cdns_swerv/s400/pmp/whisper

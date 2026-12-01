@@ -8,6 +8,7 @@ tests:
       - tt_mimir/tt_mimir/smc
       - tt_mmk/tt_keraunos/smc
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
     sysbuild: true
     harness: console
     harness_config:
@@ -20,6 +21,7 @@ tests:
     build_only: true
     platform_allow:
       - tt_qsr1a1/tt_keraunos/smc
+      - tt_qsr3a2/tt_keraunos/smc
     sysbuild: true
     extra_args:
       - REMOTE_SMC_SOC=tt_quasar
@@ -28,5 +30,5 @@ tests:
     harness_config:
       type: one_line
       regex:
-        - "Secondary BL1 is running on tt_qsr1a1/tt_quasar/smc!"
+        - "Secondary BL1 is running on tt_qsr[0-9a-z]+/tt_quasar/smc!"
     timeout: 30
