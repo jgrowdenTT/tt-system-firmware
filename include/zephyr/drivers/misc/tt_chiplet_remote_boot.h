@@ -14,13 +14,15 @@
  * "up" ping is written on that pair's outbound channel. The primary listens on
  * the matching inbound channel, which is the odd one of the pair.
  *
- *   Mimir M<x>   -> pair x
- *   Quasar Q<y>  -> pair 16 + y
+ *   Mimir M<x>     -> pair x
+ *   Quasar Q<y>    -> pair 16 + y
+ *   Keraunos K<z>  -> pair 28 + z (a secondary Keraunos, e.g. QSR3.A2 k1; k0 is the primary)
  *
- * The mailbox has 32 pairs, so this leaves room for 16 Mimirs and 16 Quasars.
+ * The mailbox has 32 pairs, so this leaves room for 16 Mimirs, 12 Quasars and 4 Keraunos.
  */
-#define TT_CHIPLET_READY_PAIR_MIMIR(x)  (x)
-#define TT_CHIPLET_READY_PAIR_QUASAR(y) (16 + (y))
+#define TT_CHIPLET_READY_PAIR_MIMIR(x)    (x)
+#define TT_CHIPLET_READY_PAIR_QUASAR(y)   (16 + (y))
+#define TT_CHIPLET_READY_PAIR_KERAUNOS(z) (28 + (z))
 
 /* Remote side: outbound channel the remote writes its ready ping on */
 #define TT_CHIPLET_READY_OUT(pair) (2 * (pair))
