@@ -73,6 +73,21 @@ properties:
       Default BUN3 TOC index of the MIS image for every child with
       chiplet-type "quasar". A child's own mis-toc-index overrides it.
 
+  k-bl1-toc-idx:
+    type: int
+    required: false
+    description: |
+      Default BUN2 TOC index of the BL1 image for every child with
+      chiplet-type "keraunos" (a secondary Keraunos, booted by this one).
+      A child's own bl1-toc-index overrides it.
+
+  k-mis-toc-idx:
+    type: int
+    required: false
+    description: |
+      Default BUN3 TOC index of the MIS image for every child with
+      chiplet-type "keraunos". A child's own mis-toc-index overrides it.
+
 child-binding:
   description: |
     One remote chiplet.
@@ -84,6 +99,7 @@ child-binding:
       enum:
         - "mimir"
         - "quasar"
+        - "keraunos"
       description: |
         Family of this remote chiplet. Selects nothing in the boot sequence
         yet; it is recorded for logging and for per-family behaviour.
@@ -106,7 +122,8 @@ child-binding:
       required: true
       description: |
         Mailbox channel pair this chiplet pings on when it is up in MIS boot. Mimir M<x>
-        is pair x, Quasar Q<y> is pair 16 + y. See tt_chiplet_remote_boot.h.
+        is pair x, Quasar Q<y> is pair 16 + y, Keraunos K<z> is pair 28 + z. See
+        tt_chiplet_remote_boot.h.
 
     mis-spa-base:
       type: array
@@ -121,7 +138,7 @@ child-binding:
       required: false
       description: |
         Index into the BUN2 TOC for this chiplet's BL1 image. Overrides the
-        parent's default for its chiplet-type (m-bl1-toc-idx or q-bl1-toc-idx).
+        parent's default for its chiplet-type (m-, q- or k-bl1-toc-idx).
         Required unless that default is set.
 
     mis-toc-index:
@@ -129,5 +146,5 @@ child-binding:
       required: false
       description: |
         Index into the BUN3 TOC for this chiplet's MIS image. Overrides the
-        parent's default for its chiplet-type (m-mis-toc-idx or q-mis-toc-idx).
+        parent's default for its chiplet-type (m-, q- or k-mis-toc-idx).
         Required unless that default is set.
