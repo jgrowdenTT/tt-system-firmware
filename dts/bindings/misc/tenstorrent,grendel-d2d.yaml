@@ -38,6 +38,17 @@ properties:
       Quasar, where the tile's subsystem resets are SMN_SLV_TILE_RESET's
       d2d_reset_n field rather than a strap block.
 
+  ss-cold-reset-bit:
+    type: int
+    required: true
+    description: |
+      Bit of the SMC reset unit's SS_COLD_RESET_N that holds this tile in cold
+      reset. Every bit is asserted at power-on and the boot ROM leaves them so;
+      the driver sets this one before it first touches the tile. Keraunos tile
+      n is RST_ID_D2D0 + n (bits 4-8), Mimir's are MIMIR_RST_D2D0/1 (bits 16
+      and 20). A Quasar tile is reached over SMN, so it is the SMN's bit
+      (RST_ID_SMN, 1).
+
   dmas:
     type: phandle-array
     description: |
