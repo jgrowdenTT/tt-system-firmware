@@ -13,6 +13,9 @@ if(BOARD_FAMILY STREQUAL "tt_mmk")
   set(SOCS mimir keraunos)
 elseif(BOARD_FAMILY STREQUAL "tt_qsr1a1")
   set(SOCS mimir keraunos quasar)
+elseif(BOARD_FAMILY STREQUAL "tt_qsr3a2")
+  set(SOCS mimir keraunos quasar)
+  set(SECONDARY_KERAUNOS k1)
 else()
   message(FATAL_ERROR "sysbuild: no SoC mapping for board family '${BOARD_FAMILY}'")
 endif()
@@ -45,3 +48,24 @@ if("keraunos" IN_LIST SOCS)
     BUILD_ONLY 1
   )
 endif()
+
+# A secondary Keraunos (QSR3.A2 k1) gets its own BL1 and MIS, built for the Keraunos board target
+# with FILE_SUFFIX=<name>, which selects boards/<board>_<name>.conf/.overlay in each app. k0
+# OCCP-loads them; they are not the primary's images.
+foreach(k ${SECONDARY_KERAUNOS})
+  set(bl1_keraunos_${k}_FILE_SUFFIX ${k} CACHE INTERNAL "secondary Keraunos BL1 variant")
+  ExternalZephyrProject_Add(
+    APPLICATION bl1_keraunos_${k}
+    SOURCE_DIR ${APP_DIR}/../bl1
+    BOARD ${BOARD_FAMILY}/tt_keraunos/smc
+    BUILD_ONLY 1
+  )
+
+  set(mis_keraunos_${k}_FILE_SUFFIX ${k} CACHE INTERNAL "secondary Keraunos MIS variant")
+  ExternalZephyrProject_Add(
+    APPLICATION mis_keraunos_${k}
+    SOURCE_DIR ${APP_DIR}
+    BOARD ${BOARD_FAMILY}/tt_keraunos/smc
+    BUILD_ONLY 1
+  )
+endforeach()
