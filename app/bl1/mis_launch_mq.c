@@ -22,6 +22,10 @@ LOG_MODULE_REGISTER(mis_launch_m, CONFIG_LOG_DEFAULT_LEVEL);
 #ifdef CONFIG_SOC_TT_QUASAR_SMC
 #define SOC_CHAR "Q"
 #endif
+/* A secondary Keraunos (e.g. QSR3.A2 k1) is booted by the primary like any other remote */
+#ifdef CONFIG_SOC_TT_KERAUNOS_SMC
+#define SOC_CHAR "K"
+#endif
 /* TODO: Better placement so we can re-place with one change instead of multiple. */
 #define MIS_ENTRY_POINT (0xC0067000)
 
@@ -46,8 +50,10 @@ static uint32_t ready_pair(void)
 {
 	struct gr_smc_chipid id = gr_smc_get_chipid();
 
-#ifdef CONFIG_SOC_TT_QUASAR_SMC
+#if defined(CONFIG_SOC_TT_QUASAR_SMC)
 	return TT_CHIPLET_READY_PAIR_QUASAR(id.instance);
+#elif defined(CONFIG_SOC_TT_KERAUNOS_SMC)
+	return TT_CHIPLET_READY_PAIR_KERAUNOS(id.instance);
 #else
 	return TT_CHIPLET_READY_PAIR_MIMIR(id.instance);
 #endif
