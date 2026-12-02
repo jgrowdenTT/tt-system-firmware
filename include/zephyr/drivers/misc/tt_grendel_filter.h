@@ -50,6 +50,26 @@ int tt_grendel_filter_enable(uint32_t bank, uint32_t entry, uint32_t hsio_tile, 
  */
 int tt_grendel_filter_disable(uint32_t bank, uint32_t entry, uint32_t hsio_tile);
 
+/**
+ * @brief Enable an SMC inbound filter entry for an SMC core-local address range.
+ *
+ * Peer-chiplet and host traffic reaches the SMC at its chiplet-local address, not at the
+ * 0xC0000000 core-local alias, and that is what the inbound filter compares. This translates
+ * @p start and @p end into that form for the chiplet it runs on.
+ *
+ * @param entry Filter entry index.
+ * @param start First core-local alias address admitted by the entry.
+ * @param end Last core-local alias address admitted by the entry.
+ * @param flags Accesses admitted by the entry.
+ *
+ * @retval 0 Entry enabled.
+ * @retval -EINVAL An address is outside the core-local alias window, or see
+ *         tt_grendel_filter_enable().
+ * @retval -EIO Unmapped SiVal error.
+ */
+int tt_grendel_filter_enable_smc_inbound(uint32_t entry, uint64_t start, uint64_t end,
+					 struct tt_grendel_filter_flags flags);
+
 #ifdef __cplusplus
 }
 #endif

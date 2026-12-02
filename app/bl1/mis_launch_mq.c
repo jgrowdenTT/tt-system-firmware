@@ -11,6 +11,7 @@
 #include <zephyr/drivers/mbox.h>
 #include <zephyr/drivers/misc/tt_chiplet_remote_boot.h>
 #include <zephyr/drivers/misc/tt_d2d.h>
+#include <zephyr/drivers/misc/tt_grendel_filter.h>
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 
@@ -31,6 +32,19 @@ LOG_MODULE_REGISTER(mis_launch_m, CONFIG_LOG_DEFAULT_LEVEL);
 
 /* Keraunos signals on M's local mbox0, inbound channel 1: first to proceed, then for M-SMC-MIS */
 #define MIS_MBOX_CHANNEL 1
+
+/*
+ * SMC inbound filter entries for Keraunos, which reaches this SMC only over D2D. The inbound
+ * filter denies everything from reset. Entries 0-3 are the primary Keraunos' host windows.
+ */
+#define MBOX_FILTER_ENTRY 4
+#define MIS_FILTER_ENTRY  5
+
+#define MBOX0_NODE DT_NODELABEL(mbox0)
+#define RAM0_NODE  DT_CHOSEN(zephyr_sram)
+
+/* Keraunos copies MIS from its entry point up to, not into, this BL1's ram0 */
+BUILD_ASSERT(MIS_ENTRY_POINT < DT_REG_ADDR(RAM0_NODE), "MIS must load below BL1");
 
 static void mis_mbox_rx_cb(const struct device *dev, mbox_channel_id_t channel_id, void *user_data,
 			   struct mbox_msg *msg)
@@ -94,6 +108,32 @@ static bool d2d_links_trained(void)
 	return true;
 }
 
+/* Let Keraunos ring the go on mbox0 and copy MIS in */
+static int open_keraunos_windows(void)
+{
+	/* mbox_send() reads STATUS before it writes */
+	const struct tt_grendel_filter_flags mbox_flags = {
+		.read = 1,
+		.write = 1,
+		.nonsecure = 1,
+	};
+	const struct tt_grendel_filter_flags mis_flags = {
+		.write = 1,
+		.nonsecure = 1,
+	};
+	int ret;
+
+	ret = tt_grendel_filter_enable_smc_inbound(
+		MBOX_FILTER_ENTRY, DT_REG_ADDR(MBOX0_NODE),
+		DT_REG_ADDR(MBOX0_NODE) + DT_REG_SIZE(MBOX0_NODE) - 1, mbox_flags);
+	if (ret != 0) {
+		return ret;
+	}
+
+	return tt_grendel_filter_enable_smc_inbound(MIS_FILTER_ENTRY, MIS_ENTRY_POINT,
+						    DT_REG_ADDR(RAM0_NODE) - 1, mis_flags);
+}
+
 /* Ping Keraunos that this chiplet is up in MIS boot, on its own outbound channel */
 static int ping_keraunos_ready(uint32_t pair)
 {
@@ -141,6 +181,13 @@ void launch_mis(void)
 	 */
 	if (!d2d_links_trained()) {
 		LOG_ERR("D2D links did not train; Keraunos is unreachable");
+		return;
+	}
+
+	/* B) Open the inbound filter before Keraunos can answer the ping */
+	ret = open_keraunos_windows();
+	if (ret != 0) {
+		LOG_ERR("Failed to open the SMC inbound filter for Keraunos: %d", ret);
 		return;
 	}
 
