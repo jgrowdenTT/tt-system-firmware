@@ -35,6 +35,9 @@ LOG_MODULE_DECLARE(tt_grendel_filter, CONFIG_TT_GRENDEL_FILTER_LOG_LEVEL);
 #define SEP_SAFE_FILTER_ENTRY 1
 #define SCRATCH_FILTER_ENTRY  2
 #define VUART_FILTER_ENTRY    3
+#define MBOX_FILTER_ENTRY     4
+
+#define MBOX0_NODE DT_NODELABEL(mbox0)
 
 #define SMC_SCRATCH_COUNT 16
 #define SMC_SCRATCH_END   (SCRATCH_REG_BASE + SMC_SCRATCH_COUNT * sizeof(uint64_t) - 1)
@@ -56,43 +59,32 @@ static const struct tt_grendel_filter_flags smc_filter_host_flags = {
 	.burst = 1,
 };
 
-/* Filter windows are chiplet-local AXI. Inputs must be SMC core-local aliases */
-static int chiplet_local_addr(uint64_t addr, uint64_t *local)
+/* The remote SMCs' D2D accesses are single-beat AXI-Lite. mbox_send() reads STATUS before it
+ * writes, so the window needs both.
+ */
+static const struct tt_grendel_filter_flags smc_filter_peer_flags = {
+	.read = 1,
+	.write = 1,
+	.nonsecure = 1,
+};
+
+static int enable_window(uint32_t entry, uint64_t start, uint64_t end,
+			 struct tt_grendel_filter_flags flags, const char *name)
 {
-	if (addr < SMC_CORE_LOCAL_ALIAS_BASE || addr > SMC_CORE_LOCAL_ALIAS_END) {
-		LOG_ERR("Address 0x%" PRIx64 " is not an SMC core-local alias", addr);
-		return -EINVAL;
-	}
+	int ret = tt_grendel_filter_enable_smc_inbound(entry, start, end, flags);
 
-	*local = (addr - SMC_CORE_LOCAL_ALIAS_BASE) + KER_SMC_LOCAL_BASE;
-	return 0;
-}
-
-static int enable_host_window(uint32_t entry, uint64_t start, uint64_t end, const char *name)
-{
-	uint64_t local_start;
-	uint64_t local_end;
-	int ret;
-
-	ret = chiplet_local_addr(start, &local_start);
-	if (ret < 0) {
-		return ret;
-	}
-
-	ret = chiplet_local_addr(end, &local_end);
-	if (ret < 0) {
-		return ret;
-	}
-
-	ret = tt_grendel_filter_enable(SMC_INBOUND, entry, 0, local_start, local_end,
-				       smc_filter_host_flags);
 	if (ret < 0) {
 		LOG_ERR("Failed to enable %s filter: %d", name, ret);
 		return ret;
 	}
 
-	LOG_INF("%s window [0x%" PRIx64 ", 0x%" PRIx64 "]", name, local_start, local_end);
+	LOG_INF("%s window [0x%" PRIx64 ", 0x%" PRIx64 "] (core-local)", name, start, end);
 	return 0;
+}
+
+static int enable_host_window(uint32_t entry, uint64_t start, uint64_t end, const char *name)
+{
+	return enable_window(entry, start, end, smc_filter_host_flags, name);
 }
 
 static int tt_grendel_smc_filter_pre_pcie_init(void)
@@ -103,6 +95,14 @@ static int tt_grendel_smc_filter_pre_pcie_init(void)
 
 	ret = enable_host_window(SCRATCH_FILTER_ENTRY, SCRATCH_REG_BASE, SMC_SCRATCH_END,
 				 "scratch");
+	if (ret < 0) {
+		return ret;
+	}
+
+	/* The remote chiplets' BL1s ping their ready over D2D into this mbox0 */
+	ret = enable_window(MBOX_FILTER_ENTRY, DT_REG_ADDR(MBOX0_NODE),
+			    DT_REG_ADDR(MBOX0_NODE) + DT_REG_SIZE(MBOX0_NODE) - 1,
+			    smc_filter_peer_flags, "D2D mbox0");
 	if (ret < 0) {
 		return ret;
 	}
