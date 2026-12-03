@@ -5,25 +5,28 @@
  * Mimir BL1 chip-wide init: release the SMN/ITN fabric from reset. Runs before
  * any driver that touches SoC space (e.g. the memc GDDR bring-up). The SMC
  * outbound filter, GDDR/CCE tile resets and firewalls are left to the memc
- * driver. Also brackets the memc init with boot checkpoints (bl1_phase.h).
+ * driver.
+ *
+ * Also the GDDR bring-up itself, mimir_memc_bringup(). The memc device is
+ * deferred, so that runs later, from main(), once the params are known.
  */
 
+#include <errno.h>
+
 #include <zephyr/device.h>
+#include <zephyr/drivers/memc/memc_tt_mimir.h>
+#include <zephyr/drivers/misc/tt_bundle_loader.h>
 #include <zephyr/init.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/sys_io.h>
 
 #include <basic_init.h>
 
 #include "bl1_phase.h"
+#include "chip_init_m.h"
 
 LOG_MODULE_REGISTER(chip_init_m, CONFIG_LOG_DEFAULT_LEVEL);
-
-/* Checkpoint hooks run just before and just after the memc device init */
-BUILD_ASSERT(CONFIG_MEMC_TT_MIMIR_INIT_PRIORITY > 0 && CONFIG_MEMC_TT_MIMIR_INIT_PRIORITY < 99,
-	     "memc checkpoint hooks need a free priority on each side of memc init");
-#define MEMC_PRE_PRIORITY  UTIL_DEC(CONFIG_MEMC_TT_MIMIR_INIT_PRIORITY)
-#define MEMC_POST_PRIORITY UTIL_INC(CONFIG_MEMC_TT_MIMIR_INIT_PRIORITY)
 
 #define RESET_UNIT_SS_RESET_COMPLETE_ADDR 0xC0002060u
 
@@ -72,32 +75,52 @@ static int mimir_chip_init(void)
 
 SYS_INIT(mimir_chip_init, POST_KERNEL, 0);
 
-static int memc_pre_init(void)
+/* Install the GDDR params Keraunos staged in local RAM, if it sent any */
+static int install_staged_params(const struct device *memc)
 {
-	BL1_PHASE(0x03); /* about to start memc init */
+	uint32_t len = sys_le32_to_cpu(sys_read32(TT_GDDR_PARAMS_STAGE_ADDR));
 
-	return 0;
+	/*
+	 * TODO: the params belong in BUN2, so their absence should become an error
+	 * once the bundle tooling ships them. Until then no bundle has them.
+	 */
+	if (len == 0) {
+		LOG_INF("No GDDR params from Keraunos, using the devicetree params");
+		return 0;
+	}
+
+	if (len != sizeof(fw_params_t)) {
+		LOG_ERR("Staged GDDR params are %u bytes, expected %zu", len, sizeof(fw_params_t));
+		return -EINVAL;
+	}
+
+	return memc_tt_mimir_set_params(
+		memc, (const fw_params_t *)(TT_GDDR_PARAMS_STAGE_ADDR + TT_GDDR_PARAMS_HEADER_SIZE));
 }
 
-SYS_INIT(memc_pre_init, POST_KERNEL, MEMC_PRE_PRIORITY);
-
-static int memc_post_init(void)
+int mimir_memc_bringup(bool use_staged_params)
 {
-	if (!device_is_ready(DEVICE_DT_GET(DT_NODELABEL(memc)))) {
-		LOG_ERR("memc init failed");
-		BL1_PHASE(BL1_PHASE_FAILED | 0x04); /* memc init failed */
+	const struct device *memc = DEVICE_DT_GET(DT_NODELABEL(memc));
+	int ret = 0;
 
-		if (IS_ENABLED(CONFIG_BL1_TB_PASS_BEFORE_MIS)) {
-			/* Halt here so the testbench sees the failure, not a pass */
-			for (;;) {
-			}
-		}
-		return 0;
+	BL1_PHASE(0x03); /* about to start memc init */
+
+	if (use_staged_params) {
+		ret = install_staged_params(memc);
+	}
+
+	/* Rejected params: leave GDDR down rather than bring it up misconfigured */
+	if (ret == 0) {
+		ret = device_init(memc);
+	}
+
+	if (ret != 0 || !device_is_ready(memc)) {
+		LOG_ERR("memc init failed: %d", ret);
+		BL1_PHASE(BL1_PHASE_FAILED | 0x04); /* memc init failed */
+		return (ret != 0) ? ret : -EIO;
 	}
 
 	BL1_PHASE(0x04); /* memc init returned */
 
 	return 0;
 }
-
-SYS_INIT(memc_post_init, POST_KERNEL, MEMC_POST_PRIORITY);
