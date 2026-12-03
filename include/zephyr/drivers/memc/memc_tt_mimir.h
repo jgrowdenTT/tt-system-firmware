@@ -54,4 +54,23 @@ struct memc_tt_mimir_addr_cfg {
 int memc_tt_mimir_set_config(const struct device *dev, const gddr_backend_t *backend,
 			     fw_params_t *params, const struct memc_tt_mimir_addr_cfg *addr_cfg);
 
+/**
+ * @brief Replace only the devicetree fw_params, keeping the devicetree backend and
+ * address map.
+ *
+ * For a platform that receives its fw_params at runtime (e.g. sent by another
+ * chiplet) but has nothing else to override. Call it before the memc device
+ * initializes, which means the device must use zephyr,deferred-init.
+ *
+ * @p params is copied, so the caller's buffer need not outlive the call or be
+ * aligned. gddr_tile_mask is overwritten from the controller's own DT topology.
+ *
+ * @param dev    The memc controller device.
+ * @param params fw_params to use in place of the devicetree ones.
+ * @return 0 on success, -EINVAL if @p dev or @p params is NULL or the params'
+ *         magic, version or platform is wrong (the devicetree params stay in
+ *         place), -EALREADY if the device has already initialized.
+ */
+int memc_tt_mimir_set_params(const struct device *dev, const fw_params_t *params);
+
 #endif /* ZEPHYR_INCLUDE_DRIVERS_MEMC_MEMC_TT_MIMIR_H_ */

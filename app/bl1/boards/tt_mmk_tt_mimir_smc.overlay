@@ -18,6 +18,13 @@
 	init-metadata;
 };
 
+/* GDDR bring-up waits for Keraunos to send the params, so BL1 starts memc itself
+ * (device_init()) instead of letting it initialize at boot.
+ */
+&memc {
+	zephyr,deferred-init;
+};
+
 /* MMK: m1.d2d0 faces m0.d2d1, and m0.d2d0 is unconnected. Every Mimir's d2d1 faces the next die
  * toward Keraunos (m0 -> m1, m1 -> Keraunos), so it is upstream and trains before d2d0 starts.
  * Each end loads the D2D FW Keraunos staged and trains in driver init.

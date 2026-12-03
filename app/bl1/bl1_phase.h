@@ -9,13 +9,16 @@
  * (test_pass()); SCRATCH_00 is cleared before the testbench dump, so the
  * checkpoints are kept out of it.
  *
- * Phases, in execution order (0x01-0x04 are Mimir-only and run before main()):
+ * Phases (0x01-0x04 are Mimir-only; 0x01-0x02 run before main()):
  *   0x01  chip init entered (first BL1 code to run)
  *   0x02  SMN/ITN fabric reset released
- *   0x03  about to start memc init
- *   0x04  memc init returned (0x84: memc device failed to initialize)
  *   0x05  entered main()
  *   0x06  about to launch MIS
+ *   0x03  about to start memc init
+ *   0x04  memc init returned (0x84: params rejected or memc failed to initialize)
+ *
+ * memc init runs from main(): after 0x06 once Keraunos has sent the GDDR params,
+ * or straight after 0x05 with CONFIG_BL1_TB_PASS_BEFORE_MIS.
  */
 
 #ifndef BL1_PHASE_H

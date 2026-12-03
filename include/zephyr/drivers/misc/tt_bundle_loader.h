@@ -39,6 +39,26 @@ extern "C" {
  */
 #define TT_D2D_FW_HEADER_SIZE 4U
 
+/**
+ * @brief Where Keraunos places the GDDR params in a remote chiplet's local RAM.
+ *
+ * Reuses the D2D FW staging area: by the time the params are sent the chiplet
+ * has reported D2D trained, so the staged D2D FW has been consumed.
+ */
+#define TT_GDDR_PARAMS_STAGE_ADDR TT_D2D_OCCP_STAGE_ADDR
+
+/**
+ * @brief Size in bytes of the length header in front of the GDDR params.
+ *
+ * Same layout as the D2D FW: a little-endian uint32_t length at
+ * TT_GDDR_PARAMS_STAGE_ADDR, then the params themselves. A length of 0 means
+ * Keraunos had no params to send and the chiplet keeps its built-in ones.
+ */
+#define TT_GDDR_PARAMS_HEADER_SIZE 4U
+
+/** @brief Largest GDDR params blob Keraunos will copy to a chiplet, in bytes */
+#define TT_GDDR_PARAMS_MAX_SIZE 0x4000U
+
 /** @brief Base address of the BUN1 staging area in SMC local address space */
 #define TT_BUN1_STAGING_AREA_ADDR 0xc0066400UL
 
