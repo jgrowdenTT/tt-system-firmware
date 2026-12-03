@@ -10,8 +10,9 @@
  * filled from that DT topology.
  *
  * The GDDR bring-up params, backend and address map come from the memc
- * devicetree node, unless the platform installs its own with
- * memc_tt_mimir_set_config() before the device initializes.
+ * devicetree node, unless the platform installs its own before the device
+ * initializes: all three with memc_tt_mimir_set_config(), or only the params
+ * with memc_tt_mimir_set_params().
  *
  * At init, before gddr_init(), the driver opens the SMC outbound filter, releases
  * the enabled tiles' GDDR/CCE resets, opens their ITN firewalls and programs the
@@ -243,6 +244,46 @@ static void memc_build_dt_config(struct memc_tt_mimir_data *data)
 	};
 }
 
+int memc_tt_mimir_set_params(const struct device *dev, const fw_params_t *params)
+{
+	if (dev == NULL || params == NULL) {
+		return -EINVAL;
+	}
+
+	/* The params are only read at init */
+	if (device_is_ready(dev)) {
+		return -EALREADY;
+	}
+
+	struct memc_tt_mimir_data *data = dev->data;
+	fw_params_t *fp = &memc_dt_params;
+
+	/* Backend and address map stay the devicetree ones */
+	memc_build_dt_config(data);
+
+	/*
+	 * Copy before checking: the caller's buffer may be unaligned and may be
+	 * reused once this returns, so every read below is of our own copy.
+	 */
+	memcpy(fp, params, sizeof(*fp));
+
+	if (fp->magic != FW_PARAMS_MAGIC || fp->version != FW_PARAMS_VERSION ||
+	    fp->platform != FW_PARAMS_PLATFORM_MIMIR_SMC) {
+		LOG_ERR("Rejected GDDR params: magic=0x%x version=%u platform=%u",
+			(unsigned int)fp->magic, (unsigned int)fp->version,
+			(unsigned int)fp->platform);
+		/* Put the devicetree params back rather than leave a rejected copy installed */
+		memc_build_dt_config(data);
+		return -EINVAL;
+	}
+
+	/* The tile mask is this controller's DT topology, never the sender's to choose */
+	fp->chiplet.mimir_smc.gddr.gddr_tile_mask = MEMC_GDDR_TILE_MASK;
+
+	LOG_INF("GDDR params installed (version %u)", (unsigned int)fp->version);
+	return 0;
+}
+
 /* Wait until the SMC reset unit reports the released domains as complete */
 static void wait_reset_release_complete(uint32_t mask)
 {
@@ -361,6 +402,16 @@ static int memc_tt_mimir_init(const struct device *dev)
 		LOG_ERR("GDDR config not installed before memc init");
 		return -EINVAL;
 	}
+
+	const volatile gddr_fw_params_t *g = &data->cfg.params->chiplet.mimir_smc.gddr;
+
+	/* The params in effect, whichever source they came from */
+	LOG_INF("GDDR params: vendor=0x%x density=%u phy_type=%u exec_mode=%u fsps=%u "
+		"fsp0_freq=%u",
+		(unsigned int)g->gddr_vendor,
+		(unsigned int)data->cfg.params->chiplet.mimir_smc.common.channel_capacity,
+		(unsigned int)g->gddr_phy_type, (unsigned int)data->cfg.params->exec_mode,
+		(unsigned int)g->gddr_num_fsp_en, (unsigned int)g->gddr_fsp[0].gddr_freq);
 
 	memc_open_outbound_filter();
 

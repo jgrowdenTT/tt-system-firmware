@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "chip_init_m.h"
 #include "mis_launch.h"
 #include <tenstorrent/gr_smc.h>
 #include <zephyr/drivers/misc/tt_bundle_loader.h>
@@ -159,8 +160,11 @@ void launch_mis(void)
 		return;
 	}
 
-	/* Listen for Keraunos' go before pinging, so the go can't be missed */
-	k_sem_init(&go_sem, 0, 1);
+	/*
+	 * Listen for Keraunos' signals before pinging, so none can be missed. Up to
+	 * two can be pending at once: GDDR params in place, then MIS go.
+	 */
+	k_sem_init(&go_sem, 0, 2);
 
 	ret = mbox_register_callback(mbox, MIS_MBOX_CHANNEL, mis_mbox_rx_cb, &go_sem);
 	if (ret != 0) {
@@ -199,6 +203,20 @@ void launch_mis(void)
 	}
 	LOG_INF(SOC_CHAR "-SMC waiting for MIS FW, pinged Keraunos on channel %u",
 		TT_CHIPLET_READY_OUT(pair));
+
+	/* D) Keraunos stages the GDDR params and signals every Mimir, even one without memc */
+	if (IS_ENABLED(CONFIG_SOC_TT_MIMIR_SMC)) {
+		LOG_INF("Waiting for Keraunos GDDR params on mbox channel %d", MIS_MBOX_CHANNEL);
+		k_sem_take(&go_sem, K_FOREVER);
+
+		if (IS_ENABLED(CONFIG_MEMC_TT_MIMIR)) {
+			ret = mimir_memc_bringup(true);
+			if (ret != 0) {
+				/* Carry on: MIS still boots, just without GDDR */
+				LOG_ERR("GDDR bring-up failed: %d", ret);
+			}
+		}
+	}
 
 	/* Keraunos sends one go once it has copied MIS into place */
 	LOG_INF("Waiting for Keraunos MIS go on mbox channel %d", MIS_MBOX_CHANNEL);
