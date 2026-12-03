@@ -13,6 +13,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/sys_io.h>
 #include "bl1_phase.h"
+#include "chip_init_m.h"
 #include "mis_launch.h"
 
 LOG_MODULE_REGISTER(main, CONFIG_TT_APP_LOG_LEVEL);
@@ -23,6 +24,13 @@ int main(void)
 	LOG_INF("BL1 - " CONFIG_BOARD_TARGET);
 
 	if (IS_ENABLED(CONFIG_BL1_TB_PASS_BEFORE_MIS)) {
+		/* No Keraunos on the testbench to send params: GDDR comes up on the devicetree ones */
+		if (IS_ENABLED(CONFIG_MEMC_TT_MIMIR) && mimir_memc_bringup(false) != 0) {
+			/* Halt here so the testbench sees the failure, not a pass */
+			for (;;) {
+			}
+		}
+
 		LOG_INF("BL1 done, signalling testbench pass");
 		test_pass(); /* SCRATCH_00 = 0xACAFACA1, releases the TB */
 		for (;;) {

@@ -94,6 +94,82 @@ static void remote_ready_cb(const struct device *dev, mbox_channel_id_t channel_
 	k_sem_give((struct k_sem *)user_data);
 }
 
+/*
+ * Copy the GDDR params from BUN2 into every Mimir's local RAM, then signal each one
+ * that they are in place. Call only once the remotes have pinged ready: the copy
+ * goes over D2D, and the ping is what says the link is trained.
+ *
+ * A bundle without a params entry is not an error. The Mimirs still get the
+ * signal, with a zero length, and fall back to their built-in params.
+ */
+static int tt_chiplet_remote_boot_send_gddr_params(const struct tt_chiplet_remote_boot_config *cfg,
+						   const struct fw_bundle_toc *toc,
+						   uintptr_t payload_base)
+{
+	const uint8_t *params = NULL;
+	uint32_t params_len = 0;
+	uint64_t payload = 0;
+	struct mbox_msg msg = {
+		.data = &payload,
+		.size = sizeof(payload),
+	};
+	int ret = 0;
+
+	/* Check if the GDDR params entry exists in the bundle */
+	if (cfg->gddr_params_toc_index < toc->image_count) {
+		const struct fw_bundle_toc_entry *entry =
+			&toc->entries[cfg->gddr_params_toc_index];
+
+		/* Sanity check the entry length against the maximum allowed size */
+		if (entry->length > TT_GDDR_PARAMS_MAX_SIZE) {
+			LOG_ERR("GDDR params at TOC[%u] are %" PRIu64 " bytes, limit is %u",
+				cfg->gddr_params_toc_index, entry->length,
+				TT_GDDR_PARAMS_MAX_SIZE);
+			return -EFBIG;
+		}
+
+		params = (const uint8_t *)(payload_base + entry->offset);
+		params_len = (uint32_t)entry->length;
+	} else {
+		LOG_WRN("No GDDR params at TOC[%u] (bundle has %" PRIu64
+			" entries), remotes keep their built-in params",
+			cfg->gddr_params_toc_index, toc->image_count);
+	}
+
+	const uint32_t params_len_le = sys_cpu_to_le32(params_len);
+
+	for (size_t i = 0; i < cfg->num_remotes; i++) {
+		const struct tt_chiplet_remote *r = &cfg->remotes[i];
+
+		/* Only Mimirs have GDDR */
+		if (r->chiplet_type != TT_CHIPLET_TYPE_MIMIR) {
+			continue;
+		}
+
+		uint64_t dst = r->mis_spa_base +
+			       (TT_GDDR_PARAMS_STAGE_ADDR - TT_MIMIR_SMC_LOCAL_BASE);
+
+		/* Length header first, so the remote knows how much of the area is real */
+		memcpy((void *)(uintptr_t)dst, &params_len_le, sizeof(params_len_le));
+		if (params_len > 0) {
+			memcpy((void *)(uintptr_t)(dst + TT_GDDR_PARAMS_HEADER_SIZE), params,
+			       params_len);
+		}
+
+		LOG_INF("Remote[%zu] GDDR params: %u bytes", i, params_len);
+
+		/* The remote's first signal on this channel is "params in place", the second is MIS go */
+		int err = mbox_send(r->mis_mbox, TT_CHIPLET_MIS_MBOX_CHANNEL, &msg);
+
+		if (err != 0) {
+			LOG_ERR("Failed to signal GDDR params to remote[%zu]: %d", i, err);
+			ret = err;
+		}
+	}
+
+	return ret;
+}
+
 static int tt_chiplet_remote_boot_init(const struct device *dev)
 {
 	const struct tt_chiplet_remote_boot_config *cfg = dev->config;
@@ -253,7 +329,8 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 		LOG_INF("Remote[%zu] ready", i);
 	}
 
-	return 0;
+	/* D) Every remote is waiting with D2D trained: send the GDDR params */
+	return tt_chiplet_remote_boot_send_gddr_params(cfg, toc, payload_base);
 }
 
 int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
@@ -309,8 +386,6 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 
 	return ret;
 }
-
-/* TODO - New SYS_INIT step to copy GDDR params over to the chiplets once D2D is trained */
 
 /*
  * A child's own TOC index wins. Otherwise the parent's default for the child's chiplet type
