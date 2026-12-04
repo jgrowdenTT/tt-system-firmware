@@ -11,6 +11,7 @@
 
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
+#include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/mbox.h>
 #include <zephyr/drivers/misc/tt_bundle_loader.h>
 #include <zephyr/drivers/misc/tt_d2d.h>
@@ -67,19 +68,29 @@ struct tt_chiplet_remote {
 	enum tt_chiplet_type chiplet_type;
 };
 
+/* A remote's messages on its ready channel: ready, then (Mimir) GDDR done with its result */
+struct tt_chiplet_ready {
+	struct k_sem sem;
+	/* Payload of the latest message */
+	uint64_t data;
+};
+
 struct tt_chiplet_remote_boot_config {
 	const struct tt_chiplet_remote *remotes;
 	size_t num_remotes;
 	/* Keraunos mbox0, which receives the remotes' ready pings */
 	const struct device *ready_mbox;
-	/* One per remote, given by the ready ping. Sized by the generated config. */
-	struct k_sem *ready_sems;
+	/* One per remote, given by its ready ping and GDDR done. Sized by the generated config. */
+	struct tt_chiplet_ready *ready;
 	/* This die's ends of the D2D links to the remotes */
 	const struct device *const *d2ds;
 	size_t num_d2ds;
 	/* Shared by all remotes */
 	uint32_t d2d_fw_toc_index;
-	uint32_t gddr_params_toc_index;
+	uint32_t gddr_image_toc_index;
+	/* SMC DMA channel that copies the GDDR image to the remotes over SPA */
+	const struct device *dma_dev;
+	uint32_t dma_channel;
 };
 
 struct tt_chiplet_remote_boot_data {
@@ -88,26 +99,59 @@ struct tt_chiplet_remote_boot_data {
 static void remote_ready_cb(const struct device *dev, mbox_channel_id_t channel_id,
 			    void *user_data, struct mbox_msg *msg)
 {
+	struct tt_chiplet_ready *ready = user_data;
+
 	ARG_UNUSED(dev);
 	ARG_UNUSED(channel_id);
-	ARG_UNUSED(msg);
-	k_sem_give((struct k_sem *)user_data);
+	ready->data = 0;
+	if (msg != NULL && msg->data != NULL && msg->size >= sizeof(ready->data)) {
+		memcpy(&ready->data, msg->data, sizeof(ready->data));
+	}
+	k_sem_give(&ready->sem);
 }
 
 /*
- * Copy the GDDR params from BUN2 into every Mimir's local RAM, then signal each one
- * that they are in place. Call only once the remotes have pinged ready: the copy
- * goes over D2D, and the ping is what says the link is trained.
- *
- * A bundle without a params entry is not an error. The Mimirs still get the
- * signal, with a zero length, and fall back to their built-in params.
+ * DMA len bytes from this die's SRAM to a remote's SPA window. The Grendel DMA driver polls the
+ * transfer to completion inside dma_start(), so the data has landed when this returns.
  */
-static int tt_chiplet_remote_boot_send_gddr_params(const struct tt_chiplet_remote_boot_config *cfg,
-						   const struct fw_bundle_toc *toc,
-						   uintptr_t payload_base)
+static int tt_chiplet_dma_to_remote(const struct tt_chiplet_remote_boot_config *cfg, uint64_t dst,
+				    const void *src, size_t len)
 {
-	const uint8_t *params = NULL;
-	uint32_t params_len = 0;
+	struct dma_block_config block = {
+		.source_address = (uintptr_t)src,
+		.dest_address = dst,
+		.block_size = len,
+		.source_gather_count = 1,
+	};
+	struct dma_config dma_cfg = {
+		.channel_direction = MEMORY_TO_MEMORY,
+		.source_data_size = sizeof(uint32_t),
+		.dest_data_size = sizeof(uint32_t),
+		.block_count = 1,
+		.head_block = &block,
+	};
+	int ret = dma_config(cfg->dma_dev, cfg->dma_channel, &dma_cfg);
+
+	if (ret != 0) {
+		return ret;
+	}
+	return dma_start(cfg->dma_dev, cfg->dma_channel);
+}
+
+/*
+ * Copy the GDDR image from BUN2 into every Mimir's local RAM, then signal each one that it is in
+ * place. Call only once the remotes have pinged ready: the copy goes over D2D, and the ping is
+ * what says the link is trained.
+ *
+ * A bundle without a GDDR image is not an error. The Mimirs still get the signal, with a zero
+ * length, and fall back to their built-in params.
+ */
+static int tt_chiplet_remote_boot_send_gddr_image(const struct tt_chiplet_remote_boot_config *cfg,
+						  const struct fw_bundle_toc *toc,
+						  uintptr_t payload_base)
+{
+	const uint8_t *image = NULL;
+	uint32_t image_len = 0;
 	uint64_t payload = 0;
 	struct mbox_msg msg = {
 		.data = &payload,
@@ -115,28 +159,31 @@ static int tt_chiplet_remote_boot_send_gddr_params(const struct tt_chiplet_remot
 	};
 	int ret = 0;
 
-	/* Check if the GDDR params entry exists in the bundle */
-	if (cfg->gddr_params_toc_index < toc->image_count) {
-		const struct fw_bundle_toc_entry *entry =
-			&toc->entries[cfg->gddr_params_toc_index];
-
-		/* Sanity check the entry length against the maximum allowed size */
-		if (entry->length > TT_GDDR_PARAMS_MAX_SIZE) {
-			LOG_ERR("GDDR params at TOC[%u] are %" PRIu64 " bytes, limit is %u",
-				cfg->gddr_params_toc_index, entry->length,
-				TT_GDDR_PARAMS_MAX_SIZE);
-			return -EFBIG;
-		}
-
-		params = (const uint8_t *)(payload_base + entry->offset);
-		params_len = (uint32_t)entry->length;
-	} else {
-		LOG_WRN("No GDDR params at TOC[%u] (bundle has %" PRIu64
-			" entries), remotes keep their built-in params",
-			cfg->gddr_params_toc_index, toc->image_count);
+	if (!device_is_ready(cfg->dma_dev)) {
+		LOG_ERR("DMA controller %s is not ready", cfg->dma_dev->name);
+		return -ENODEV;
 	}
 
-	const uint32_t params_len_le = sys_cpu_to_le32(params_len);
+	if (cfg->gddr_image_toc_index < toc->image_count &&
+	    toc->entries[cfg->gddr_image_toc_index].length > 0) {
+		const struct fw_bundle_toc_entry *entry = &toc->entries[cfg->gddr_image_toc_index];
+
+		if (entry->length > TT_GDDR_IMAGE_MAX_SIZE) {
+			LOG_ERR("GDDR image at TOC[%u] is %" PRIu64 " bytes, limit is %lu",
+				cfg->gddr_image_toc_index, entry->length,
+				(unsigned long)TT_GDDR_IMAGE_MAX_SIZE);
+			return -EFBIG;
+		}
+		image = (const uint8_t *)(payload_base + entry->offset);
+		image_len = (uint32_t)entry->length;
+	} else {
+		LOG_WRN("No GDDR image at TOC[%u] (bundle has %" PRIu64
+			" entries), remotes keep their built-in params",
+			cfg->gddr_image_toc_index, toc->image_count);
+	}
+
+	const uint32_t hdr_le[TT_GDDR_IMAGE_HEADER_SIZE / sizeof(uint32_t)] = {
+		sys_cpu_to_le32(image_len)};
 
 	for (size_t i = 0; i < cfg->num_remotes; i++) {
 		const struct tt_chiplet_remote *r = &cfg->remotes[i];
@@ -146,23 +193,27 @@ static int tt_chiplet_remote_boot_send_gddr_params(const struct tt_chiplet_remot
 			continue;
 		}
 
-		uint64_t dst = r->mis_spa_base +
-			       (TT_GDDR_PARAMS_STAGE_ADDR - TT_MIMIR_SMC_LOCAL_BASE);
+		uint64_t dst = r->mis_spa_base + (TT_GDDR_IMAGE_STAGE_ADDR - TT_MIMIR_SMC_LOCAL_BASE);
 
 		/* Length header first, so the remote knows how much of the area is real */
-		memcpy((void *)(uintptr_t)dst, &params_len_le, sizeof(params_len_le));
-		if (params_len > 0) {
-			memcpy((void *)(uintptr_t)(dst + TT_GDDR_PARAMS_HEADER_SIZE), params,
-			       params_len);
+		int err = tt_chiplet_dma_to_remote(cfg, dst, hdr_le, sizeof(hdr_le));
+
+		if (err == 0 && image_len > 0) {
+			err = tt_chiplet_dma_to_remote(cfg, dst + TT_GDDR_IMAGE_HEADER_SIZE, image,
+						       image_len);
+		}
+		if (err != 0) {
+			LOG_ERR("Failed to copy the GDDR image to remote[%zu]: %d", i, err);
+			return err;
 		}
 
-		LOG_INF("Remote[%zu] GDDR params: %u bytes", i, params_len);
+		LOG_INF("Remote[%zu] GDDR image: %u bytes", i, image_len);
 
-		/* The remote's first signal on this channel is "params in place", the second is MIS go */
-		int err = mbox_send(r->mis_mbox, TT_CHIPLET_MIS_MBOX_CHANNEL, &msg);
+		/* The remote's first signal on this channel is "image in place", the second is MIS go */
+		err = mbox_send(r->mis_mbox, TT_CHIPLET_MIS_MBOX_CHANNEL, &msg);
 
 		if (err != 0) {
-			LOG_ERR("Failed to signal GDDR params to remote[%zu]: %d", i, err);
+			LOG_ERR("Failed to signal the GDDR image to remote[%zu]: %d", i, err);
 			ret = err;
 		}
 	}
@@ -184,10 +235,9 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 		const struct tt_chiplet_remote *r = &cfg->remotes[i];
 		uint32_t in = TT_CHIPLET_READY_IN(r->ready_pair);
 
-		k_sem_init(&cfg->ready_sems[i], 0, 1);
+		k_sem_init(&cfg->ready[i].sem, 0, 1);
 
-		ret = mbox_register_callback(cfg->ready_mbox, in, remote_ready_cb,
-					     &cfg->ready_sems[i]);
+		ret = mbox_register_callback(cfg->ready_mbox, in, remote_ready_cb, &cfg->ready[i]);
 		if (ret != 0) {
 			LOG_ERR("Failed to register ready callback for remote[%zu]: %d", i, ret);
 			return ret;
@@ -320,17 +370,17 @@ static int tt_chiplet_remote_boot_init(const struct device *dev)
 		LOG_INF("%s: link trained", cfg->d2ds[i]->name);
 	}
 
-	/* E) Wait for every remote to ping that it is up in MIS boot, then hand it the GDDR params */
+	/* E) Wait for every remote to ping that it is up in MIS boot, then hand it the GDDR image */
 	for (size_t i = 0; i < cfg->num_remotes; i++) {
 		LOG_INF("Waiting for remote[%zu] ready ping on channel %u", i,
 			TT_CHIPLET_READY_IN(cfg->remotes[i].ready_pair));
 		/* TODO - timeout */
-		k_sem_take(&cfg->ready_sems[i], K_FOREVER);
+		k_sem_take(&cfg->ready[i].sem, K_FOREVER);
 		LOG_INF("Remote[%zu] ready", i);
 	}
 
-	/* D) Every remote is waiting with D2D trained: send the GDDR params */
-	return tt_chiplet_remote_boot_send_gddr_params(cfg, toc, payload_base);
+	/* D) Every remote is waiting with D2D trained: send the GDDR image */
+	return tt_chiplet_remote_boot_send_gddr_image(cfg, toc, payload_base);
 }
 
 int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
@@ -368,6 +418,23 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 			LOG_ERR("remote[%zu] TOC[%u] is not a MIS image", i, r->mis_toc_index);
 			ret = -EINVAL;
 			continue;
+		}
+
+		/* MIS goes over the Mimir's GDDR image: wait until it is done with it */
+		if (r->chiplet_type == TT_CHIPLET_TYPE_MIMIR) {
+			LOG_INF("Waiting for remote[%zu] GDDR done on channel %u", i,
+				TT_CHIPLET_READY_IN(r->ready_pair));
+			/* TODO - timeout */
+			k_sem_take(&cfg->ready[i].sem, K_FOREVER);
+
+			int gddr = (int)(int64_t)cfg->ready[i].data;
+
+			if (gddr == 0) {
+				LOG_INF("Remote[%zu] GDDR up", i);
+			} else {
+				/* MIS still boots, without GDDR */
+				LOG_ERR("Remote[%zu] GDDR bring-up failed: %d", i, gddr);
+			}
 		}
 
 		uint64_t dst = r->mis_spa_base + (mis->load_addr - TT_MIMIR_SMC_LOCAL_BASE);
@@ -454,21 +521,26 @@ int tt_chiplet_remote_boot_launch_mis(const struct device *dev)
 
 #define TT_CHIPLET_REMOTE_BOOT_DEFINE(inst)                                                        \
 	DT_FOREACH_CHILD_STATUS_OKAY(DT_DRV_INST(inst), TT_CHIPLET_REMOTE_ASSERT)                  \
+	/* The copies target remote SPA addresses above 4 GiB */                                  \
+	BUILD_ASSERT(IS_ENABLED(CONFIG_DMA_64BIT),                                                 \
+		     "chiplet-remote-boot DMAs to remote SPA addresses: needs CONFIG_DMA_64BIT");  \
 	static const struct device *const tt_chiplet_remote_d2ds_##inst[] = {                      \
 		DT_INST_FOREACH_PROP_ELEM(inst, d2ds, TT_CHIPLET_D2D_GET)};                        \
 	static const struct tt_chiplet_remote tt_chiplet_remote_remotes_##inst[] = {               \
 		DT_FOREACH_CHILD_STATUS_OKAY(DT_DRV_INST(inst), TT_CHIPLET_REMOTE_GET)};           \
-	static struct k_sem tt_chiplet_remote_ready_sems_##inst[ARRAY_SIZE(                        \
+	static struct tt_chiplet_ready tt_chiplet_remote_ready_##inst[ARRAY_SIZE(                  \
 		tt_chiplet_remote_remotes_##inst)];                                                \
 	static const struct tt_chiplet_remote_boot_config tt_chiplet_remote_boot_config_##inst = {  \
 		.remotes = tt_chiplet_remote_remotes_##inst,                                       \
 		.num_remotes = ARRAY_SIZE(tt_chiplet_remote_remotes_##inst),                       \
 		.ready_mbox = DEVICE_DT_GET(DT_INST_PHANDLE(inst, ready_mbox)),                    \
-		.ready_sems = tt_chiplet_remote_ready_sems_##inst,                                 \
+		.ready = tt_chiplet_remote_ready_##inst,                                           \
 		.d2ds = tt_chiplet_remote_d2ds_##inst,                                             \
 		.num_d2ds = ARRAY_SIZE(tt_chiplet_remote_d2ds_##inst),                             \
 		.d2d_fw_toc_index = DT_INST_PROP(inst, d2d_fw_toc_index),                          \
-		.gddr_params_toc_index = DT_INST_PROP(inst, gddr_params_toc_index),                \
+		.gddr_image_toc_index = DT_INST_PROP(inst, gddr_image_toc_index),                        \
+		.dma_dev = DEVICE_DT_GET(DT_INST_DMAS_CTLR_BY_IDX(inst, 0)),                       \
+		.dma_channel = DT_INST_DMAS_CELL_BY_IDX(inst, 0, channel),                         \
 	};                                                                                         \
 	static struct tt_chiplet_remote_boot_data tt_chiplet_remote_boot_data_##inst;              \
 	DEVICE_DT_INST_DEFINE(inst, tt_chiplet_remote_boot_init, NULL,                             \
