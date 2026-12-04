@@ -3,6 +3,6 @@ common:
     - drivers
 tests:
   drivers.tt_pcie.endpoint:
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mmk/tt_keraunos/smc

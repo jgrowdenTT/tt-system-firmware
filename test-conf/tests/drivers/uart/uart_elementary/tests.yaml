@@ -12,7 +12,7 @@ tests:
         ../../../../../tt-system-firmware/test-conf/tests/drivers/uart/uart_elementary/\
         uart_tt_virt.conf"
   drivers.uart.uart_elementary.grendel_uart:
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mimir/tt_mimir/smc
     extra_args:
@@ -23,7 +23,7 @@ tests:
         ../../../../../tt-system-firmware/test-conf/tests/drivers/uart/uart_elementary/\
         tt_mimir_tt_mimir_smc.conf"
   drivers.uart.uart_elementary.grendel_uart.tt_mmk:
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mmk/tt_keraunos/smc
       - tt_mmk/tt_mimir/smc

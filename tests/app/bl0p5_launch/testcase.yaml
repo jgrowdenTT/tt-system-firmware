@@ -2,7 +2,7 @@ common:
   tags:
     - app
     - bl0p5
-    - smoke
+    - ttsim
   harness: ztest
 tests:
   app.bl0p5.launch:
