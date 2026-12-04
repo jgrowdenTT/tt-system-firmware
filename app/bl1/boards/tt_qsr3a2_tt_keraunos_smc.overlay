@@ -25,7 +25,9 @@
 		 */
 		d2ds = <&d2d0 &d2d2 &d2d3 &d2d4>;
 		d2d-fw-toc-index = <2>;
-		gddr-params-toc-index = <3>;
+		gddr-image-toc-index = <3>;
+		/* Copies the GDDR image to each Mimir over SPA */
+		dmas = <&dma0 1>;
 
 		/* BUN2: 0 = k0 BL1, 1 = Mimir BL1, 2 = D2D FW, 3 = GDDR params, 4 = Quasar BL1,
 		 * 5 = k1 BL1. BUN3: 0 = k0 MIS, 1 = Mimir MIS, 2 = Quasar MIS, 3 = k1 MIS.

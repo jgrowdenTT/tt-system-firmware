@@ -38,16 +38,25 @@
 		 */
 		capacity-gb = <2>;     /* NOC_GDDR7_REALIGNMENT_8GB: 1 GB/channel */
 
-		/* GDDR bring-up params (fw_params): emulation with a behavioural PHY */
-		exec-mode = "emu";
-		phy-type = "beh";
-		vendor = "avery-sim";
+		/*
+		 * GDDR bring-up params (fw_params): silicon, Cadence PHY, controller config over uRP.
+		 * Emulation builds add app/bl1/gddr-emu.overlay.
+		 */
+		exec-mode = "hw";
+		phy-type = "cad";
+		vendor = "samsung";
 		channel-density = "1-gb";
-		ctrl-config-method = "compiled";
+		ctrl-config-method = "urp";
 		status = "okay";
 
 		/* Enabled FSPs, in order; unlisted FSP fields use the library default */
+		/* FSP0 is the 4 Gbps NRZ boot slot, FSP1 the operating rate (silicon blob layout) */
 		fsp0 {
+			freq = <4>;
+			phy-train-en;
+		};
+
+		fsp1 {
 			freq = <32>;
 			phy-train-en;
 		};

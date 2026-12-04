@@ -47,6 +47,18 @@ LOG_MODULE_REGISTER(mis_launch_m, CONFIG_LOG_DEFAULT_LEVEL);
 /* Keraunos copies MIS from its entry point up to, not into, this BL1's ram0 */
 BUILD_ASSERT(MIS_ENTRY_POINT < DT_REG_ADDR(RAM0_NODE), "MIS must load below BL1");
 
+/*
+ * Lowest address Keraunos writes. A Mimir also gets its GDDR image, from TT_GDDR_IMAGE_STAGE_ADDR
+ * (the D2D FW staging area, consumed by the time Keraunos sends it) up over where MIS loads.
+ */
+#if defined(CONFIG_SOC_TT_MIMIR_SMC)
+#define K_WRITE_WINDOW_START TT_GDDR_IMAGE_STAGE_ADDR
+BUILD_ASSERT(TT_GDDR_IMAGE_STAGE_ADDR <= MIS_ENTRY_POINT,
+	     "the Keraunos write window runs from the GDDR image up through MIS");
+#else
+#define K_WRITE_WINDOW_START MIS_ENTRY_POINT
+#endif
+
 static void mis_mbox_rx_cb(const struct device *dev, mbox_channel_id_t channel_id, void *user_data,
 			   struct mbox_msg *msg)
 {
@@ -131,15 +143,18 @@ static int open_keraunos_windows(void)
 		return ret;
 	}
 
-	return tt_grendel_filter_enable_smc_inbound(MIS_FILTER_ENTRY, MIS_ENTRY_POINT,
+	return tt_grendel_filter_enable_smc_inbound(MIS_FILTER_ENTRY, K_WRITE_WINDOW_START,
 						    DT_REG_ADDR(RAM0_NODE) - 1, mis_flags);
 }
 
-/* Ping Keraunos that this chiplet is up in MIS boot, on its own outbound channel */
-static int ping_keraunos_ready(uint32_t pair)
+/*
+ * Ping Keraunos on this chiplet's own outbound channel: that it is up in MIS boot (status 0), or
+ * for a Mimir the second time, that its GDDR bring-up is over (GDDR done, with its result).
+ */
+static int ping_keraunos(uint32_t pair, int status)
 {
 	const struct device *k_mbox = DEVICE_DT_GET(DT_NODELABEL(k_mbox));
-	uint64_t payload = 0;
+	uint64_t payload = (uint64_t)(int64_t)status;
 	struct mbox_msg msg = {
 		.data = &payload,
 		.size = sizeof(payload),
@@ -196,7 +211,7 @@ void launch_mis(void)
 	}
 
 	/* C) Tell Keraunos we are in MIS boot and waiting for MIS FW */
-	ret = ping_keraunos_ready(pair);
+	ret = ping_keraunos(pair, 0);
 	if (ret != 0) {
 		LOG_ERR("Failed to ping Keraunos ready on pair %u: %d", pair, ret);
 		return;
@@ -204,18 +219,28 @@ void launch_mis(void)
 	LOG_INF(SOC_CHAR "-SMC waiting for MIS FW, pinged Keraunos on channel %u",
 		TT_CHIPLET_READY_OUT(pair));
 
-	/* D) Keraunos stages the GDDR params and signals every Mimir, even one without memc */
+	/* D) Keraunos stages the GDDR image and signals every Mimir, even one without memc */
 	if (IS_ENABLED(CONFIG_SOC_TT_MIMIR_SMC)) {
 		LOG_INF("Waiting for Keraunos GDDR params on mbox channel %d", MIS_MBOX_CHANNEL);
 		k_sem_take(&go_sem, K_FOREVER);
 
+		int gddr = -ENODEV;
+
 		if (IS_ENABLED(CONFIG_MEMC_TT_MIMIR)) {
-			ret = mimir_memc_bringup(true);
-			if (ret != 0) {
+			gddr = mimir_memc_bringup(true);
+			if (gddr != 0) {
 				/* Carry on: MIS still boots, just without GDDR */
-				LOG_ERR("GDDR bring-up failed: %d", ret);
+				LOG_ERR("GDDR bring-up failed: %d", gddr);
 			}
 		}
+
+		/* E) Done with the GDDR image: Keraunos may now copy MIS over them */
+		ret = ping_keraunos(pair, gddr);
+		if (ret != 0) {
+			LOG_ERR("Failed to signal Keraunos GDDR done on pair %u: %d", pair, ret);
+			return;
+		}
+		LOG_INF("Signalled Keraunos GDDR done (%d)", gddr);
 	}
 
 	/* Keraunos sends one go once it has copied MIS into place */

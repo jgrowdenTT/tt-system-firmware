@@ -56,25 +56,31 @@ properties:
     type: string
     required: true
     enum:
+      - "hw"
       - "emu"
       - "sim"
     description: |
       Execution environment the GDDR library targets (fw_params.exec_mode):
-      FW_PARAMS_EXEC_MODE_EMU or FW_PARAMS_EXEC_MODE_SIM.
+      FW_PARAMS_EXEC_MODE_HW, FW_PARAMS_EXEC_MODE_EMU or FW_PARAMS_EXEC_MODE_SIM.
 
   phy-type:
     type: string
     required: true
     enum:
+      - "cad"
       - "beh"
-    description: GDDR PHY type (gddr_phy_type), GDDR_PHY_TYPE_BEH.
+    description: GDDR PHY type (gddr_phy_type), GDDR_PHY_TYPE_CAD or GDDR_PHY_TYPE_BEH.
 
   vendor:
     type: string
     required: true
     enum:
+      - "micron"
+      - "samsung"
       - "avery-sim"
-    description: GDDR memory vendor (gddr_vendor), GDDR_VENDOR_AVERY_SIM.
+    description: |
+      GDDR memory vendor (gddr_vendor): GDDR_VENDOR_MICRON, GDDR_VENDOR_SAMSUNG or
+      GDDR_VENDOR_AVERY_SIM.
 
   channel-density:
     type: string
@@ -90,9 +96,10 @@ properties:
     required: true
     enum:
       - "compiled"
+      - "urp"
     description: |
       How the controller config is sourced (gddr_ctrl_config_method),
-      GDDR_CTRL_CONFIG_METHOD_COMPILED.
+      GDDR_CTRL_CONFIG_METHOD_COMPILED or GDDR_CTRL_CONFIG_METHOD_URP.
 
 child-binding:
   description: One enabled GDDR frequency set point (FSP), in FSP order.

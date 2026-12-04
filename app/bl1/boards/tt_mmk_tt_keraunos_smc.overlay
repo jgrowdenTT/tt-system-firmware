@@ -19,7 +19,9 @@
 		/* This die's end of the link that carries SPA traffic to the remotes */
 		d2ds = <&d2d2>;
 		d2d-fw-toc-index = <2>;
-		gddr-params-toc-index = <3>;
+		gddr-image-toc-index = <3>;
+		/* Copies the GDDR image to each Mimir over SPA */
+		dmas = <&dma0 1>;
 
 		/* BUN2: 1 = Mimir BL1. BUN3: 1 = Mimir MIS. */
 		m-bl1-toc-idx = <1>;
