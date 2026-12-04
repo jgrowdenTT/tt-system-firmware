@@ -24,7 +24,12 @@
 #define TT_CHIPLET_READY_PAIR_QUASAR(y)   (16 + (y))
 #define TT_CHIPLET_READY_PAIR_KERAUNOS(z) (28 + (z))
 
-/* Remote side: outbound channel the remote writes its ready ping on */
+/*
+ * Remote side: outbound channel the remote writes its ready ping on. A Mimir writes it a second
+ * time once its GDDR bring-up is over (GDDR done), with the result as the 64-bit payload: 0 for
+ * GDDR up, otherwise the negative errno of the bring-up (-ENODEV for a BL1 without memc).
+ * Keraunos copies that Mimir's MIS over its GDDR image only after GDDR done.
+ */
 #define TT_CHIPLET_READY_OUT(pair) (2 * (pair))
 /* Primary side: inbound channel the primary listens on for that remote */
 #define TT_CHIPLET_READY_IN(pair)  (2 * (pair) + 1)
@@ -34,7 +39,8 @@
  *
  * Reads the BUN3 TOC, and for every remote chiplet takes the entry at its mis-toc-index,
  * copies it to its mis-spa-base, then rings its mis-mbox. Remotes must already have pinged
- * ready (see TT_CHIPLET_READY_OUT()); that is handled during driver init.
+ * ready (see TT_CHIPLET_READY_OUT()); that is handled during driver init. A Mimir's MIS goes
+ * over its GDDR image, so this first waits for its GDDR done.
  *
  * @param dev Chiplet remote boot device
  *
