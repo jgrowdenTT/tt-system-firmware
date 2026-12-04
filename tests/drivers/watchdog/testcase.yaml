@@ -1,6 +1,6 @@
 tests:
   drivers.watchdog.basic:
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mimir/tt_mimir/smc
       - tt_mmk/tt_keraunos/smc
