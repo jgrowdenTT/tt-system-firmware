@@ -3,7 +3,7 @@ common:
     - drivers
 tests:
   drivers.tt_smc_remoteproc.bl1_primary:
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mimir/tt_mimir/smc
       - tt_mmk/tt_keraunos/smc
@@ -17,7 +17,7 @@ tests:
         - "Secondary BL1 is running on .*!"
     timeout: 30
   drivers.tt_smc_remoteproc.bl1_primary.quasar:
-    tags: smoke
+    tags: ttsim
     build_only: true
     platform_allow:
       - tt_qsr1a1/tt_keraunos/smc

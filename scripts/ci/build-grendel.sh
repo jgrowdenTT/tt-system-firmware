@@ -16,5 +16,5 @@ OUTDIR=${OUTDIR:-twister-out}
 	--alt-config-root ./tt-system-firmware/test-conf/samples/ \
 	-T ./tt-system-firmware/tests/ \
 	-T ./tt-system-firmware/samples/ \
-	--tag smoke \
+	--tag ttsim \
 	--outdir $OUTDIR

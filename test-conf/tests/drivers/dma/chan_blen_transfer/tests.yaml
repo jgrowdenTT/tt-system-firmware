@@ -1,11 +1,11 @@
 common:
   tags:
-    - smoke
     - dma
   extra_configs:
     - CONFIG_TT_MSGQUEUE=n
 tests:
   drivers.dma.chan_blen_transfer.tt_mimir_smc:
+    tags: ttsim
     platform_allow:
       - tt_mimir/tt_mimir/smc
       - tt_mmk/tt_keraunos/smc
@@ -24,6 +24,7 @@ tests:
          ../../../../../tt-system-firmware/test-conf/tests/drivers/dma/chan_blen_transfer/\
          tt_grendel.conf"
   drivers.dma.chan_blen_transfer.tt_bh_noc:
+    tags: smoke
     platform_allow:
       - tt_blackhole@p100a/tt_blackhole/smc
       - tt_blackhole@p150a/tt_blackhole/smc
@@ -34,6 +35,7 @@ tests:
          ../../../../../tt-system-firmware/test-conf/tests/drivers/dma/chan_blen_transfer/\
          tt_bh_noc.overlay"
   drivers.dma.chan_blen_transfer.arc_hs.interrupts:
+    tags: smoke
     platform_allow:
       - tt_blackhole@p100a/tt_blackhole/smc
       - tt_blackhole@p150a/tt_blackhole/smc
@@ -44,6 +46,7 @@ tests:
          ../../../../../tt-system-firmware/test-conf/tests/drivers/dma/chan_blen_transfer/\
          arc_hs.overlay"
   drivers.dma.chan_blen_transfer.arc_hs.polling:
+    tags: smoke
     platform_allow:
       - tt_blackhole@p100a/tt_blackhole/smc
       - tt_blackhole@p150a/tt_blackhole/smc

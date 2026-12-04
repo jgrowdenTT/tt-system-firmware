@@ -1,6 +1,6 @@
 common:
   tags:
-    - smoke
+    - ttsim
     - drivers
     - clock_control
 tests:

@@ -1,6 +1,6 @@
 tests:
   drivers.mbox.mbox_data.grendel:
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mimir/tt_mimir/smc
       - tt_mmk/tt_mimir/smc
