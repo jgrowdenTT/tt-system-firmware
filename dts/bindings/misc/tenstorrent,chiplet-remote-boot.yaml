@@ -7,7 +7,7 @@ description: |
   Runs on the host die and boots each remote chiplet described by a child
   node. Each child names the chiplet type, the remoteproc it is loaded through,
   the BUN2 TOC entry holding its BL1 image, and the BUN3 TOC entry holding its
-  MIS image. D2D FW and GDDR params images are shared by all remotes, so their
+  MIS image. D2D FW and GDDR images are shared by all remotes, so their
   TOC indices live on this node.
 
 compatible: "tenstorrent,chiplet-remote-boot"
@@ -38,12 +38,19 @@ properties:
       Index into the BUN2 TOC for the D2D FW image, shared by all remotes.
       Defaults to 2.
 
-  gddr-params-toc-index:
+  gddr-image-toc-index:
     type: int
     default: 3
     description: |
-      Index into the BUN2 TOC for the GDDR params image, shared by all remotes.
-      Defaults to 3.
+      Index into the BUN2 TOC for the GDDR image (the GDDR params, and for
+      silicon GDDR the controller and PHY regconfigs and PHY uController
+      images), copied to every Mimir. Defaults to 3.
+
+  dmas:
+    required: true
+    description: |
+      SMC DMA channel (tenstorrent,grendel-smc-dma) that copies the GDDR image
+      to each Mimir over SPA, once the Mimir has pinged ready.
 
   m-bl1-toc-idx:
     type: int

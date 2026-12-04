@@ -1,0 +1,23 @@
+/*
+ * Copyright (c) 2026 Tenstorrent AI ULC
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Emulation (Zebu): run the Mimir GDDR bring-up in EMU mode with the behavioural PHY and the
+ * compiled-in controller config, instead of the silicon defaults in tt_mimir_gddr.dtsi.
+ * Add to bl1_mimir with -Dbl1_mimir_EXTRA_DTC_OVERLAY_FILE=<this>. The EMU bring-up takes no
+ * GDDR blobs.
+ */
+
+&memc {
+	exec-mode = "emu";
+	phy-type = "beh";
+	vendor = "avery-sim";
+	ctrl-config-method = "compiled";
+
+	/* One FSP, at the operating rate */
+	/delete-node/ fsp1;
+
+	fsp0 {
+		freq = <32>;
+	};
+};

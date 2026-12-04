@@ -141,25 +141,104 @@ BUILD_ASSERT(DT_INST_CHILD_NUM(0) >= 1 && DT_INST_CHILD_NUM(0) <= MEMC_NUM_FSP,
 /* fw_params built from devicetree when the platform does not install its own */
 static fw_params_t memc_dt_params;
 
-static grendel_err_t memc_dt_get_blob(void *ctx, gddr_blob_id_e id, void *dst, size_t dst_cap,
-				      size_t *out_len)
+/*
+ * GDDR image (memc_tt_mimir_set_image()): the controller and PHY regconfigs and the PHY
+ * uController images Keraunos staged from the boot bundle, with the params. Used in place, so it
+ * must stay valid while the device is in use.
+ */
+static const struct memc_tt_mimir_gddr_image *memc_image;
+
+static const struct memc_tt_mimir_gddr_image_entry *memc_pkg_entry(gddr_blob_id_e id)
+{
+	for (uint32_t i = 0; i < memc_image->count; i++) {
+		if (memc_image->entries[i].id == (uint32_t)id) {
+			return &memc_image->entries[i];
+		}
+	}
+	return NULL;
+}
+
+/*
+ * Copy [offset, offset + n) of a blob's image: the stored bytes, then zeros up to image_len for
+ * the tail the package trimmed.
+ */
+static void memc_pkg_copy(const struct memc_tt_mimir_gddr_image_entry *e, size_t offset, uint8_t *dst,
+			  size_t n)
+{
+	const uint8_t *src = (const uint8_t *)memc_image + e->offset;
+	size_t stored = (offset < e->stored_len) ? MIN(n, e->stored_len - offset) : 0;
+
+	memcpy(dst, src + offset, stored);
+	memset(dst + stored, 0, n - stored);
+}
+
+static grendel_err_t memc_get_blob(void *ctx, gddr_blob_id_e id, void *dst, size_t dst_cap,
+				   size_t *out_len)
 {
 	ARG_UNUSED(ctx);
-	ARG_UNUSED(dst);
-	ARG_UNUSED(dst_cap);
 
-	if (out_len != NULL) {
-		*out_len = 0;
+	if (out_len == NULL || (dst == NULL && dst_cap != 0)) {
+		return GRENDEL_ERR_GDDR7_INVALID_PARAM;
+	}
+	*out_len = 0;
+
+	if (memc_image != NULL) {
+		const struct memc_tt_mimir_gddr_image_entry *e = memc_pkg_entry(id);
+
+		if (e == NULL) {
+			LOG_ERR("get_blob(id=%d): not in the staged GDDR image", (int)id);
+			return GRENDEL_ERR_GDDR7_NOT_SUPPORTED;
+		}
+		if (e->image_len > dst_cap) {
+			LOG_ERR("get_blob(id=%d): %u bytes, buffer holds %zu", (int)id,
+				(unsigned int)e->image_len, dst_cap);
+			return GRENDEL_ERR_GDDR7_INVALID_PARAM;
+		}
+		memc_pkg_copy(e, 0, dst, e->image_len);
+		*out_len = e->image_len;
+		return GRENDEL_ERR_OK;
 	}
 
-	LOG_ERR("get_blob(id=%d) requested but no blob source is wired (EMU expects none)",
-		(int)id);
+	LOG_ERR("get_blob(id=%d) requested but no GDDR image was staged", (int)id);
 	return GRENDEL_ERR_GDDR7_NOT_SUPPORTED;
 }
 
-/* Default backend: no blob source (EMU expects no blobs). */
+static grendel_err_t memc_get_blob_range(void *ctx, gddr_blob_id_e id, size_t offset, void *dst,
+					 size_t dst_cap, size_t *out_len, bool *out_eof)
+{
+	ARG_UNUSED(ctx);
+	size_t image_len;
+
+	if (out_len == NULL || out_eof == NULL || (dst == NULL && dst_cap != 0)) {
+		return GRENDEL_ERR_GDDR7_INVALID_PARAM;
+	}
+	*out_len = 0;
+	*out_eof = true;
+
+	if (memc_image != NULL) {
+		const struct memc_tt_mimir_gddr_image_entry *e = memc_pkg_entry(id);
+
+		if (e == NULL) {
+			LOG_ERR("get_blob_range(id=%d): not in the staged GDDR image", (int)id);
+			return GRENDEL_ERR_GDDR7_NOT_SUPPORTED;
+		}
+		image_len = e->image_len;
+		size_t n = (offset < image_len) ? MIN(image_len - offset, dst_cap) : 0;
+
+		memc_pkg_copy(e, offset, dst, n);
+		*out_len = n;
+		*out_eof = (offset + n) >= image_len;
+		return GRENDEL_ERR_OK;
+	}
+
+	LOG_ERR("get_blob_range(id=%d) requested but no GDDR image was staged", (int)id);
+	return GRENDEL_ERR_GDDR7_NOT_SUPPORTED;
+}
+
+/* Blobs come from the GDDR image Keraunos staged (memc_tt_mimir_set_image()) */
 static const gddr_backend_t memc_dt_backend = {
-	.get_blob = memc_dt_get_blob,
+	.get_blob = memc_get_blob,
+	.get_blob_range = memc_get_blob_range,
 	.load_phy_fw = NULL,
 	.load_phy_regconfig = NULL,
 	.phy_prog_done = NULL,
@@ -446,3 +525,58 @@ static struct memc_tt_mimir_data memc_tt_mimir_data0;
 
 DEVICE_DT_INST_DEFINE(0, memc_tt_mimir_init, NULL, &memc_tt_mimir_data0, NULL, POST_KERNEL,
 		      CONFIG_MEMC_TT_MIMIR_INIT_PRIORITY, NULL);
+
+int memc_tt_mimir_set_image(const struct device *dev, const void *image, size_t len)
+{
+	const struct memc_tt_mimir_gddr_image *p = image;
+	const struct memc_tt_mimir_gddr_image_entry *params = NULL;
+	int ret;
+
+	if (dev == NULL || image == NULL) {
+		return -EINVAL;
+	}
+
+	/* The params and blobs are read during init */
+	if (device_is_ready(dev)) {
+		return -EALREADY;
+	}
+
+	if (len < sizeof(*p) || p->magic != MEMC_TT_MIMIR_GDDR_IMAGE_MAGIC ||
+	    p->version != MEMC_TT_MIMIR_GDDR_IMAGE_VERSION || p->total_len != len ||
+	    len < sizeof(*p) + (size_t)p->count * sizeof(p->entries[0])) {
+		LOG_ERR("Rejected GDDR image: %zu bytes, magic=0x%x version=%u", len,
+			(unsigned int)p->magic, (unsigned int)p->version);
+		return -EINVAL;
+	}
+	for (uint32_t i = 0; i < p->count; i++) {
+		const struct memc_tt_mimir_gddr_image_entry *e = &p->entries[i];
+
+		if (e->offset > len || e->stored_len > len - e->offset ||
+		    e->stored_len > e->image_len) {
+			LOG_ERR("Rejected GDDR image: entry %u (id 0x%x) out of bounds", i,
+				(unsigned int)e->id);
+			return -EINVAL;
+		}
+		if (e->id == MEMC_TT_MIMIR_GDDR_IMAGE_PARAMS) {
+			params = e;
+		}
+	}
+
+	/* The params are used in place, so stored whole */
+	if (params == NULL || params->stored_len != sizeof(fw_params_t) ||
+	    params->image_len != sizeof(fw_params_t)) {
+		LOG_ERR("Rejected GDDR image: no %zu-byte params entry", sizeof(fw_params_t));
+		return -EINVAL;
+	}
+
+	ret = memc_tt_mimir_set_params(
+		dev, (const fw_params_t *)((const uint8_t *)p + params->offset));
+	if (ret != 0) {
+		return ret;
+	}
+
+	memc_image = p;
+	LOG_INF("GDDR image installed: params and %u blobs, %zu bytes",
+		(unsigned int)p->count - 1U, len);
+	return 0;
+}

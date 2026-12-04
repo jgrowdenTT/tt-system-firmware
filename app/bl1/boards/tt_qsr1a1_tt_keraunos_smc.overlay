@@ -21,7 +21,9 @@
 		 */
 		d2ds = <&d2d1 &d2d2 &d2d3 &d2d4>;
 		d2d-fw-toc-index = <2>;
-		gddr-params-toc-index = <3>;
+		gddr-image-toc-index = <3>;
+		/* Copies the GDDR image to each Mimir over SPA */
+		dmas = <&dma0 1>;
 
 		m-bl1-toc-idx = <1>;
 		m-mis-toc-idx = <1>;

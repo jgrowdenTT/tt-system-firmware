@@ -40,24 +40,31 @@ extern "C" {
 #define TT_D2D_FW_HEADER_SIZE 4U
 
 /**
- * @brief Where Keraunos places the GDDR params in a remote chiplet's local RAM.
+ * @brief Where Keraunos places the GDDR image in a Mimir's local RAM.
  *
- * Reuses the D2D FW staging area: by the time the params are sent the chiplet
- * has reported D2D trained, so the staged D2D FW has been consumed.
+ * Reuses the D2D FW staging area: by the time Keraunos sends the image the Mimir has reported
+ * D2D trained, so the staged D2D FW has been consumed. The image may run up to
+ * TT_GDDR_IMAGE_STAGE_LIMIT, the start of the Mimir's BL1, over the area MIS later loads into:
+ * Keraunos copies MIS in only once the Mimir has reported its GDDR bring-up done (see
+ * TT_CHIPLET_READY_OUT()).
  */
-#define TT_GDDR_PARAMS_STAGE_ADDR TT_D2D_OCCP_STAGE_ADDR
+#define TT_GDDR_IMAGE_STAGE_ADDR TT_D2D_OCCP_STAGE_ADDR
+
+/** @brief End (exclusive) of the GDDR image area: the Mimir BL1's ram0 */
+#define TT_GDDR_IMAGE_STAGE_LIMIT 0xc011b000UL
 
 /**
- * @brief Size in bytes of the length header in front of the GDDR params.
+ * @brief Size in bytes of the length header in front of the GDDR image.
  *
- * Same layout as the D2D FW: a little-endian uint32_t length at
- * TT_GDDR_PARAMS_STAGE_ADDR, then the params themselves. A length of 0 means
- * Keraunos had no params to send and the chiplet keeps its built-in ones.
+ * A little-endian uint32_t length at TT_GDDR_IMAGE_STAGE_ADDR, padded to keep the image 8-byte
+ * aligned, then the image (struct memc_tt_mimir_gddr_image). A length of 0 means Keraunos had
+ * no image to send and the Mimir keeps its built-in params.
  */
-#define TT_GDDR_PARAMS_HEADER_SIZE 4U
+#define TT_GDDR_IMAGE_HEADER_SIZE 8U
 
-/** @brief Largest GDDR params blob Keraunos will copy to a chiplet, in bytes */
-#define TT_GDDR_PARAMS_MAX_SIZE 0x4000U
+/** @brief Largest GDDR image Keraunos will copy to a Mimir, in bytes */
+#define TT_GDDR_IMAGE_MAX_SIZE                                                                     \
+	(TT_GDDR_IMAGE_STAGE_LIMIT - TT_GDDR_IMAGE_STAGE_ADDR - TT_GDDR_IMAGE_HEADER_SIZE)
 
 /** @brief Base address of the BUN1 staging area in SMC local address space */
 #define TT_BUN1_STAGING_AREA_ADDR 0xc0066400UL

@@ -7,6 +7,8 @@ config TT_CHIPLET_REMOTE_BOOT
 	depends on DT_HAS_TENSTORRENT_CHIPLET_REMOTE_BOOT_ENABLED
 	depends on TT_SMC_REMOTEPROC
 	select TT_D2D
+	select DMA
+	select DMA_64BIT
 	help
 	  Enable the chiplet remote boot driver. Reads the chiplet FW image from
 	  the BUN2 staging area at the configured TOC index, then OCCP-loads it via

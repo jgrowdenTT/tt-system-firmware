@@ -75,27 +75,31 @@ static int mimir_chip_init(void)
 
 SYS_INIT(mimir_chip_init, POST_KERNEL, 0);
 
-/* Install the GDDR params Keraunos staged in local RAM, if it sent any */
-static int install_staged_params(const struct device *memc)
+/* Keraunos writes the GDDR image into this BL1's inbound window, which ends at ram0 */
+BUILD_ASSERT(TT_GDDR_IMAGE_STAGE_LIMIT <= DT_REG_ADDR(DT_CHOSEN(zephyr_sram)),
+	     "the GDDR image area runs into BL1");
+
+/* Install the GDDR image (params and blobs) Keraunos staged in local RAM, if it sent one */
+static int install_staged_image(const struct device *memc)
 {
-	uint32_t len = sys_le32_to_cpu(sys_read32(TT_GDDR_PARAMS_STAGE_ADDR));
+	uint32_t len = sys_le32_to_cpu(sys_read32(TT_GDDR_IMAGE_STAGE_ADDR));
 
 	/*
-	 * TODO: the params belong in BUN2, so their absence should become an error
-	 * once the bundle tooling ships them. Until then no bundle has them.
+	 * TODO: the image belongs in BUN2, so its absence should become an error once every
+	 * bundle ships it.
 	 */
 	if (len == 0) {
-		LOG_INF("No GDDR params from Keraunos, using the devicetree params");
+		LOG_INF("No GDDR image from Keraunos, using the devicetree params");
 		return 0;
 	}
-
-	if (len != sizeof(fw_params_t)) {
-		LOG_ERR("Staged GDDR params are %u bytes, expected %zu", len, sizeof(fw_params_t));
+	if (len > TT_GDDR_IMAGE_MAX_SIZE) {
+		LOG_ERR("Staged GDDR image is %u bytes, limit is %lu", len,
+			(unsigned long)TT_GDDR_IMAGE_MAX_SIZE);
 		return -EINVAL;
 	}
 
-	return memc_tt_mimir_set_params(
-		memc, (const fw_params_t *)(TT_GDDR_PARAMS_STAGE_ADDR + TT_GDDR_PARAMS_HEADER_SIZE));
+	return memc_tt_mimir_set_image(
+		memc, (const void *)(TT_GDDR_IMAGE_STAGE_ADDR + TT_GDDR_IMAGE_HEADER_SIZE), len);
 }
 
 int mimir_memc_bringup(bool use_staged_params)
@@ -106,10 +110,10 @@ int mimir_memc_bringup(bool use_staged_params)
 	BL1_PHASE(0x03); /* about to start memc init */
 
 	if (use_staged_params) {
-		ret = install_staged_params(memc);
+		ret = install_staged_image(memc);
 	}
 
-	/* Rejected params: leave GDDR down rather than bring it up misconfigured */
+	/* Rejected image: leave GDDR down rather than bring it up misconfigured */
 	if (ret == 0) {
 		ret = device_init(memc);
 	}
