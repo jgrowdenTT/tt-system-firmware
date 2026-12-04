@@ -6,7 +6,7 @@ common:
 tests:
   drivers.gpio.1pin:
     # Plain scenario on MMK: no external pull-down and no gpio_external_pull_down fixture.
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mmk/tt_keraunos/smc
       - tt_mmk/tt_mimir/smc

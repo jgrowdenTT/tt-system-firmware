@@ -5,7 +5,6 @@ sample:
 common:
   tags:
     - introduction
-    - smoke
   integration_platforms:
     - native_sim
   harness: console
@@ -27,7 +26,9 @@ tests:
       - tt_qsr3a2/tt_mimir/smc
     tags:
       - rtt
+      - smoke
   sample.basic.helloworld.grendel:
+    tags: ttsim
     platform_allow:
       - tt_mimir/tt_mimir/smc
       - tt_mmk/tt_keraunos/sep

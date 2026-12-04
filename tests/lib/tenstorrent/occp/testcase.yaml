@@ -3,6 +3,6 @@ common:
     - drivers
 tests:
   lib.tenstorrent.occp:
-    tags: smoke
+    tags: ttsim
     platform_allow:
       - tt_mimir/tt_mimir/smc
