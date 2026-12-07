@@ -46,6 +46,33 @@ Supported targets
      - Mimir (all 6 instances)
    * - ``tt_qsr3a2/tt_quasar/smc``
      - Quasar (all 3 instances)
+   * - ``tt_qsr3a2@cmb/stm32u375xx``
+     - DMC on the CMB board
+   * - ``tt_qsr3a2@slt/stm32u375xx``
+     - DMC on the SLT board
+
+Revisions
+=========
+
+The board has two revisions, ``cmb`` (the default) and ``slt``. They differ only in the DMC: the
+SMC devicetrees are the same on both, so a target without a revision builds the ``cmb`` one.
+
+The DMC is an STM32U375 in a different package on each revision, so
+``tt_qsr3a2_stm32u375xx.dts`` holds what the two share and describes the smaller part, and each
+revision overlay includes its package's pinctrl and describes that board:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Revision
+     - DMC
+     - Overlay
+   * - ``cmb``
+     - STM32U375VEI6 (UFBGA100, 512 KB flash)
+     - ``tt_qsr3a2_stm32u375xx_cmb.overlay``
+   * - ``slt``
+     - STM32U375RGT6 (LQFP64, 1 MB flash)
+     - ``tt_qsr3a2_stm32u375xx_slt.overlay``
 
 One image serves every instance of a chiplet type. Where the D2D wiring
 differs between instances (the Quasars), the devicetree lists the instances
