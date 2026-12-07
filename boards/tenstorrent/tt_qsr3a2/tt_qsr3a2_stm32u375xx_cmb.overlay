@@ -1,0 +1,372 @@
+/*
+ * Copyright (c) 2026 Tenstorrent AI ULC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/*
+ * QSR3.A2 CMB board DMC: STM32U375VEI6 (UFBGA100), U300 on schematic CMB-Q3 sheet 11.
+ * Sheet numbers below refer to that schematic.
+ */
+
+#include <st/u3/stm32u375veix-pinctrl.dtsi>
+
+/ {
+	model = "Tenstorrent QSR3.A2 CMB DMC";
+	compatible = "tenstorrent,qsr3a2-cmb-dmc";
+
+	/*
+	 * JTAG to the ASIC (SYS_JTAG_*). It shares the SPI2 pins through 0 ohm links (R38, R1110,
+	 * R1111, R1112), so spi2 stays disabled. There is no TRST.
+	 */
+	jtag0: jtag {
+		compatible = "zephyr,jtag-gpio";
+		port-write-cycles = <2>;
+		tck-gpios = <&gpiod 1 GPIO_ACTIVE_HIGH>;
+		tdi-gpios = <&gpiod 4 GPIO_ACTIVE_HIGH>;
+		tdo-gpios = <&gpiod 3 GPIO_ACTIVE_HIGH>;
+		tms-gpios = <&gpiod 0 GPIO_ACTIVE_HIGH>;
+	};
+
+	/* ASIC reset and status */
+	asic_reset: asic-reset {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 4 GPIO_ACTIVE_LOW>; /* DMC_ASIC_RESET_Z */
+	};
+
+	sys_cpu_reset: sys-cpu-reset {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 11 GPIO_ACTIVE_LOW>; /* SYS_CPU_RESET_Z_R */
+	};
+
+	perst: perst {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 8 GPIO_ACTIVE_LOW>; /* PERST_Z, input */
+	};
+
+	ker00_psyscrit: ker00-psyscrit {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioa 3 GPIO_ACTIVE_LOW>; /* KER00_PSYSCRIT_Z_BUF, input */
+	};
+
+	/* Chiplet isolation requests */
+	ker00_isolate_req: ker00-isolate-req {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioa 8 GPIO_ACTIVE_HIGH>; /* KER00_ISOLATE_REQ */
+	};
+
+	ker01_isolate_req: ker01-isolate-req {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioa 9 GPIO_ACTIVE_HIGH>; /* KER01_ISOLATE_REQ */
+	};
+
+	qsr0_isolate_req: qsr0-isolate-req {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 3 GPIO_ACTIVE_HIGH>; /* QSR0_ISOLATE_REQ_R */
+	};
+
+	qsr1_isolate_req: qsr1-isolate-req {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 2 GPIO_ACTIVE_HIGH>; /* QSR1_ISOLATE_REQ_R */
+	};
+
+	qsr2_isolate_req: qsr2-isolate-req {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 1 GPIO_ACTIVE_HIGH>; /* QSR2_ISOLATE_REQ_R */
+	};
+
+	/* Thermal */
+	thermal_hazard_dmc: thermal-hazard-dmc {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioa 2 GPIO_ACTIVE_LOW>; /* WO_THERMAL_HAZARD_DMC_Z, input */
+	};
+
+	thermal_trip_disable: thermal-trip-disable {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioa 5 GPIO_ACTIVE_HIGH>; /* DMC_THERMAL_TRIP_DISABLE */
+	};
+
+	/* Power sequencing */
+	power_on: power-on {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiob 15 GPIO_ACTIVE_HIGH>; /* POWER_ON_DMC */
+	};
+
+	sys_power_good: sys-power-good {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiob 14 GPIO_ACTIVE_HIGH>; /* SYS_POWER_GOOD */
+	};
+
+	sys_power_good_dmc: sys-power-good-dmc {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 9 GPIO_ACTIVE_HIGH>; /* SYS_POWER_GOOD_DMC, input */
+	};
+
+	/* eFuses and PMBus (sheet 15) */
+	efuse_en1: efuse-en1 {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 5 GPIO_ACTIVE_HIGH>; /* EFUSE_EN1_DMC */
+	};
+
+	efuse_en2: efuse-en2 {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 6 GPIO_ACTIVE_HIGH>; /* EFUSE_EN2_DMC */
+	};
+
+	efuse_en_tbmc: efuse-en-tbmc {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 3 GPIO_ACTIVE_HIGH>; /* EFUSE_EN_TBMC */
+	};
+
+	efuse_flt_type: efuse-flt-type {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 0 GPIO_ACTIVE_HIGH>; /* EFUSE_FLT_TYPE_DMC */
+	};
+
+	efuse_flt: efuse-flt {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiod 11 GPIO_ACTIVE_LOW>; /* EFUSE_FLT_Z_DMC, input */
+	};
+
+	b2b_pmbus_buf_en: b2b-pmbus-buf-en {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 0 GPIO_ACTIVE_HIGH>; /* B2B_PMBUS_BUF_EN */
+	};
+
+	pmbus_efuse_vrm_en: pmbus-efuse-vrm-en {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 1 GPIO_ACTIVE_LOW>; /* PMBUS_EFUSE_VRM_EN_Z */
+	};
+
+	asic_pmbus_buf_en: asic-pmbus-buf-en {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 4 GPIO_ACTIVE_HIGH>; /* ASIC_PMBUS_BUF_EN */
+	};
+
+	pmbus_efuse_i2c2_mux_en: pmbus-efuse-i2c2-mux-en {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 5 GPIO_ACTIVE_HIGH>; /* PMBUS_EFUSE_I2C2_MUX_EN */
+	};
+
+	/* Board-to-board I2C (sheet 15) */
+	i2c_b2b_reset: i2c-b2b-reset {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 2 GPIO_ACTIVE_LOW>; /* DMC_I2C_RESET_B2B_Z */
+	};
+
+	i2c_b2b_edge_en: i2c-b2b-edge-en {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioe 6 GPIO_ACTIVE_HIGH>; /* DMC_I2C_B2B_EDGE_EN */
+	};
+
+	/* Tray module position straps, inputs */
+	tray_module_position0: tray-module-position0 {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiod 8 GPIO_ACTIVE_HIGH>;
+	};
+
+	tray_module_position1: tray-module-position1 {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiod 9 GPIO_ACTIVE_HIGH>;
+	};
+
+	tray_module_position2: tray-module-position2 {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiod 10 GPIO_ACTIVE_HIGH>;
+	};
+
+	/* NOR flash source muxes (sheet 12) */
+	nor_flash_source_sel: nor-flash-source-sel {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiob 1 GPIO_ACTIVE_HIGH>; /* NOR_FLASH_SOURCE_SEL: DMC or B2B */
+	};
+
+	nor_flash_source_mux_en: nor-flash-source-mux-en {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpioc 13 GPIO_ACTIVE_LOW>; /* NOR_FLASH_SOURCE_MUX_EN_Z */
+	};
+
+	asic_ext_mux_sel: asic-ext-mux-sel {
+		compatible = "zephyr,gpio-line";
+		gpios = <&gpiob 0 GPIO_ACTIVE_HIGH>; /* ASIC_EXT_MUX_SEL: ASIC or external source */
+	};
+};
+
+/* DMC_ASIC_UART (sheet 5) */
+&uart4 {
+	pinctrl-0 = <&uart4_tx_pa0 &uart4_rx_pc11>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* DMC_B2B_UART */
+&uart5 {
+	pinctrl-0 = <&uart5_tx_pc12 &uart5_rx_pd2>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};
+
+/* DMC_I2C1 (sheet 15) */
+&i2c1 {
+	pinctrl-0 = <&i2c1_scl_pb6 &i2c1_sda_pb7>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	/* U153 */
+	i2c_switch: i2c-switch@70 {
+		compatible = "ti,tca9546a";
+		reg = <0x70>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		reset-gpios = <&gpioe 8 GPIO_ACTIVE_LOW>; /* DMC_I2C1_MUX_RESET_Z */
+
+		/*
+		 * EXPANDER_I2C: chip ID and boot straps (sheet 13). The sheet gives 8-bit addresses
+		 * (0x40, 0x44, 0x46); the 0x20/0x21 in the sheet 15 table is out of date.
+		 */
+		i2c_expander: i2c-expander@0 {
+			reg = <0>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* U17 */
+			gpio_x20: gpio@20 {
+				compatible = "nxp,pcal6524";
+				reg = <0x20>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <24>;
+			};
+
+			/* U23 */
+			gpio_x22: gpio@22 {
+				compatible = "nxp,pcal6524";
+				reg = <0x22>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <24>;
+			};
+
+			/* U1235 */
+			gpio_x23: gpio@23 {
+				compatible = "nxp,pcal6524";
+				reg = <0x23>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <24>;
+			};
+		};
+
+		/*
+		 * CLK_GEN_I2C: the RC22312A clock generator at 0x09 (sheet 10), which has no
+		 * Zephyr binding.
+		 */
+		i2c_clk_gen: i2c-clk-gen@1 {
+			reg = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+		};
+
+		/* CLK_EXPANDER_I2C (sheet 10) */
+		i2c_clk_expander: i2c-clk-expander@2 {
+			reg = <2>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* U71: clock generator reset and GPIOs */
+			gpio_clk: gpio@21 {
+				compatible = "nxp,pca9554"; /* TCA9554 */
+				reg = <0x21>;
+				gpio-controller;
+				#gpio-cells = <2>;
+				ngpios = <8>;
+			};
+		};
+	};
+
+	/*
+	 * U154 TMP119. Disabled until its address is settled: the sheet 15 table gives 0x4C,
+	 * which a TMP119 cannot have (0x48-0x4B), and the part is marked NEEDS REVIEW.
+	 */
+	temp_sensor: temp-sensor@48 {
+		compatible = "ti,tmp11x";
+		reg = <0x48>;
+		alert-gpios = <&gpiod 7 GPIO_ACTIVE_LOW>; /* THERMAL_SENSOR_ALERT_Z */
+		status = "disabled";
+	};
+};
+
+/* DMC_I2C2: PMBus to the eFuses and VRMs (sheet 15) */
+&i2c2 {
+	pinctrl-0 = <&i2c2_scl_pb10 &i2c2_sda_pa6>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	/* U330 */
+	eeprom0: eeprom@50 {
+		compatible = "atmel,at24"; /* M24128 */
+		reg = <0x50>;
+		size = <16384>;
+		pagesize = <64>;
+		address-width = <16>;
+		timeout = <5>;
+	};
+};
+
+/* DMC_I2C3: dedicated I2C link to the ASIC (sheet 15) */
+&i2c3 {
+	pinctrl-0 = <&i2c3_scl_pd12 &i2c3_sda_pd13>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* DMC_B2B_I3C: board-to-board I3C to the tray */
+&i3c1 {
+	pinctrl-0 = <&i3c1_scl_pb13 &i3c1_sda_pa1>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* DMC_I3C2: the DMC's I3C link to the Keraunos ASIC_I3C0 (sheet 4, I3C target) */
+&i3c2 {
+	pinctrl-0 = <&i3c2_scl_pb8 &i3c2_sda_pb9>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/* SPI1_DMC: the NOR flash, through the source and ASIC muxes (sheet 12) */
+&spi1 {
+	pinctrl-0 = <&spi1_sck_pe13 &spi1_miso_pe14 &spi1_mosi_pe15>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpioe 12 GPIO_ACTIVE_LOW>; /* SPI1_DMC_CS_Z */
+	status = "okay";
+
+	/*
+	 * The DMC reaches the flash only once it has set the muxes, so the driver is initialised
+	 * on demand rather than at boot. Sheet 12 notes the MT35XU512 is being replaced, possibly
+	 * by an Infineon S28HS512T; the driver reads the parameters over SFDP.
+	 */
+	flash1: flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <DT_FREQ_M(48)>;
+		size = <0x20000000>; /* 512 Mbit */
+		reset-gpios = <&gpiod 5 GPIO_ACTIVE_LOW>; /* DMC_SPI_NOR_RESET_Z */
+		zephyr,deferred-init;
+	};
+};
+
+/* SPI3_DMC: SPI_DISP, the display on the tray */
+&spi3 {
+	pinctrl-0 = <&spi3_sck_pc10 &spi3_miso_pb4 &spi3_mosi_pd6>;
+	pinctrl-names = "default";
+	cs-gpios = <&gpioa 4 GPIO_ACTIVE_LOW>; /* SPI3_DMC_CS_Z */
+	status = "okay";
+};
+
+zephyr_udc0: &usb {
+	pinctrl-0 = <&usb_dm_pa11 &usb_dp_pa12>;
+	pinctrl-names = "default";
+	status = "okay";
+};
