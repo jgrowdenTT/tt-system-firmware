@@ -140,7 +140,9 @@ jobs:
           # Config-only changes (Kconfig, CMake, devicetree) matter only if the
           # resolved BH build changes, which needs the head configured too.
           if grep -qx 'config_only=true' "$RUNNER_TEMP/check.out"; then
-            python3 "$SCRIPT" configure --repo . --out "$GITHUB_WORKSPACE/bh-head"
+            # One board is enough: the BH boards differ only in revision identity,
+            # and check keeps board-specific changes as "affected".
+            python3 "$SCRIPT" configure --repo . --out "$GITHUB_WORKSPACE/bh-head" --boards p100a
             check --head-repo . --head-build-root "$GITHUB_WORKSPACE/bh-head"
           fi
           grep -x 'affected=.*' "$RUNNER_TEMP/check.out" >> "$GITHUB_OUTPUT"

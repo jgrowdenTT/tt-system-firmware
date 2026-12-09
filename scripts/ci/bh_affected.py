@@ -252,6 +252,21 @@ CONFIG_PATTERNS = [
 ]
 
 
+# The BH boards differ only in revision identity (plus a few per-board overlays),
+# so one board stands in for all of them -- except for changes that can depend
+# on which board it is.
+BOARDISH = re.compile(r"BOARD_REVISION|BOARD_TARGET|\bp1[05]0a\b|\bp300a\b", re.I)
+
+
+def board_specific(repo, path):
+    if BOARDISH.search(path):
+        return True
+    try:
+        return bool(BOARDISH.search((repo / path).read_text(errors="replace")))
+    except OSError:
+        return True  # deleted or unreadable: cannot tell
+
+
 def classify(path, files, headers, test_dirs=()):
     """Return (kind, reason) if `path` may affect BH, else None.
 
@@ -349,6 +364,8 @@ def resolved_differs(base_repo, base_root, head_repo, head_root, verbose=False):
     names = ["build.ninja", "zephyr/.config", "zephyr/zephyr.dts", "compile_commands.json"]
     for ninja in sorted(Path(base_root).rglob("build.ninja")):
         rel = ninja.parent.relative_to(base_root)
+        if not (head_root / rel.parts[0]).exists():
+            continue  # head was configured for fewer boards than base
         for n in names:
             a, b = ninja.parent / n, Path(head_root) / rel / n
             if not a.exists() and not b.exists():
@@ -412,7 +429,14 @@ def check(args):
     note = None
     if config_only and args.head_build_root:
         why = resolved_differs(repo, args.build_root, args.head_repo, args.head_build_root)
-        if why is None:
+        head_boards = {d.name for d in Path(args.head_build_root).iterdir() if d.is_dir() and "-twister-" not in d.name}
+        base_boards = {d.name for d in Path(args.build_root).iterdir() if d.is_dir() and "-twister-" not in d.name}
+        partial = head_boards < base_boards
+        unverifiable = [p for p in hits if partial and board_specific(Path(args.head_repo or repo), p)]
+        if why is None and unverifiable:
+            note = (f"config-only change identical on {sorted(head_boards)}, but {unverifiable} may depend "
+                    f"on the board, which was not configured for {sorted(base_boards - head_boards)}")
+        elif why is None:
             note = "config-only change; resolved BH configuration is identical"
             hits = {}
         else:
