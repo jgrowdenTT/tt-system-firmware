@@ -13,3 +13,5 @@ libraries, generated from source with Doxygen.
    To build the API reference locally, run ``make doxygen html`` from the
    ``doc/`` directory. The Doxygen output is copied into the Sphinx build
    so the link above works with a local server.
+
+.. Test-only edit for BH change detection; safe to discard.
