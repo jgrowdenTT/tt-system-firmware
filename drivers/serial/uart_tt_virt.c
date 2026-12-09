@@ -471,3 +471,4 @@ static int uart_tt_virt_init(const struct device *dev)
 
 /* clang-format on */
 DT_INST_FOREACH_STATUS_OKAY(DEFINE_UART_TT_VIRT)
+// BH detect test: comment-only change to a BH-compiled driver
