@@ -96,6 +96,12 @@ jobs:
         if: steps.quick.outputs.decision == 'unknown'
         with:
           app-path: tt-system-firmware
+          # Configure-only job: BH images need the arm (DMC) and arc (SMC)
+          # toolchains, and nothing is compiled or flashed.
+          toolchains: arm-zephyr-eabi:arc-zephyr-elf
+          install-rust: 'false'
+          enable-ccache: 'false'
+          fetch-blobs: 'false'
 
       # The base build graph is produced by bh-graph-cache.yml on every push to
       # main (PRs can only restore caches from their base branch, not from

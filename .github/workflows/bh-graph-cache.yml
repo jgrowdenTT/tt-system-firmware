@@ -39,6 +39,12 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           app-path: tt-system-firmware
+          # Configure-only job: BH images need the arm (DMC) and arc (SMC)
+          # toolchains, and nothing is compiled or flashed.
+          toolchains: arm-zephyr-eabi:arc-zephyr-elf
+          install-rust: 'false'
+          enable-ccache: 'false'
+          fetch-blobs: 'false'
 
       # The cache is saved by actions/cache at the end of the job on a miss.
       - name: Configure BH build graph
