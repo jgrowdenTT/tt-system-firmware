@@ -49,8 +49,10 @@ jobs:
       wh-blob-changed: ${{ steps.changes.outputs.wh-blob }}
       bh-affected: ${{ steps.result.outputs.affected }}
     env:
-      BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # A merge group's diff covers everything queued ahead of it, so a group
+      # that contains an affecting change still runs the BH tests.
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
     steps:
       - uses: dorny/paths-filter@v4
         id: changes
@@ -60,14 +62,14 @@ jobs:
             wh-blob:
               - 'zephyr/blobs/fw_pack-wormhole.tar.gz'
 
-      # Fail safe: only a plain PR is analysed. Pushes, merge groups, manual
-      # runs and PRs labelled bh-tests always run the BH hardware tests.
+      # Fail safe: only pull requests and merge groups are analysed. Pushes,
+      # manual runs and PRs labelled bh-tests always run the BH hardware tests.
       - id: gate
         env:
           EVENT: ${{ github.event_name }}
           FORCE: ${{ contains(github.event.pull_request.labels.*.name, 'bh-tests') }}
         run: |
-          if [ "$EVENT" = "pull_request" ] && [ "$FORCE" != "true" ]; then
+          if { [ "$EVENT" = "pull_request" ] || [ "$EVENT" = "merge_group" ]; } && [ "$FORCE" != "true" ]; then
             echo "analyze=true" >> "$GITHUB_OUTPUT"
           else
             echo "analyze=false" >> "$GITHUB_OUTPUT"
@@ -78,7 +80,7 @@ jobs:
         with:
           path: tt-system-firmware
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
 
       # Decide from file names alone when possible: docs-only changes skip BH,
       # and west.yml / test harness / CI changes run BH, without any Zephyr
@@ -103,7 +105,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: bh-base
-          key: bh-base-${{ github.event.pull_request.base.sha }}-${{ hashFiles('tt-system-firmware/scripts/ci/bh_affected.py') }}
+          key: bh-base-${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}-${{ hashFiles('tt-system-firmware/scripts/ci/bh_affected.py') }}
 
       - id: analyze
         if: steps.quick.outputs.decision == 'unknown'
