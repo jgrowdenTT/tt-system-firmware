@@ -41,24 +41,122 @@ jobs:
           echo "matrix-config-wh=$(jq -c '.wh | map(select(.supports_smoke == true))' .github/ci_boards.json)" | tee -a $GITHUB_OUTPUT
 
   detect-changes:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       wh-blob-changed: ${{ steps.changes.outputs.wh-blob }}
+      bh-affected: ${{ steps.result.outputs.affected }}
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: dorny/paths-filter@v4
         id: changes
+        if: github.event_name == 'pull_request'
         with:
           filters: |
             wh-blob:
               - 'zephyr/blobs/fw_pack-wormhole.tar.gz'
 
+      # Fail safe: only a plain PR is analysed. Pushes, merge groups, manual
+      # runs and PRs labelled bh-tests always run the BH hardware tests.
+      - id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ contains(github.event.pull_request.labels.*.name, 'bh-tests') }}
+        run: |
+          if [ "$EVENT" = "pull_request" ] && [ "$FORCE" != "true" ]; then
+            echo "analyze=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "analyze=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.analyze == 'true'
+        with:
+          path: tt-system-firmware
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      # A manifest change can alter every module, so the base build graph is
+      # not comparable. Run BH without analysing.
+      - id: manifest
+        if: steps.gate.outputs.analyze == 'true'
+        working-directory: tt-system-firmware
+        run: |
+          if git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -qx 'west.yml'; then
+            echo "west.yml changed; BH tests required"
+            echo "analyze=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "analyze=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+        if: steps.gate.outputs.analyze == 'true' && steps.manifest.outputs.analyze == 'true'
+        with:
+          app-path: tt-system-firmware
+
+      # The base build graph only depends on the base commit and the script, so
+      # it is shared by every PR opened against the same main commit.
+      - id: base-cache
+        if: steps.gate.outputs.analyze == 'true' && steps.manifest.outputs.analyze == 'true'
+        uses: actions/cache@v4
+        with:
+          path: bh-base
+          key: bh-base-${{ github.event.pull_request.base.sha }}-${{ hashFiles('tt-system-firmware/scripts/ci/bh_affected.py') }}
+
+      - id: analyze
+        if: steps.gate.outputs.analyze == 'true' && steps.manifest.outputs.analyze == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -eo pipefail
+          # Use the head's copy of the script on the base commit too, since the
+          # base may predate it.
+          cp tt-system-firmware/scripts/ci/bh_affected.py "$RUNNER_TEMP/bh_affected.py"
+          cd tt-system-firmware
+          SCRIPT="$RUNNER_TEMP/bh_affected.py"
+
+          if [ "${{ steps.base-cache.outputs.cache-hit }}" != "true" ]; then
+            git checkout --detach "$BASE_SHA"
+            python3 "$SCRIPT" configure --repo . --out "$GITHUB_WORKSPACE/bh-base"
+            git checkout --detach "$HEAD_SHA"
+          fi
+
+          check() {
+            python3 "$SCRIPT" check -v --repo . --build-root "$GITHUB_WORKSPACE/bh-base" \
+              --base "$BASE_SHA" --head "$HEAD_SHA" "$@" | tee "$RUNNER_TEMP/check.out"
+          }
+          check
+          # Config-only changes (Kconfig, CMake, devicetree) matter only if the
+          # resolved BH build changes, which needs the head configured too.
+          if grep -qx 'config_only=true' "$RUNNER_TEMP/check.out"; then
+            python3 "$SCRIPT" configure --repo . --out "$GITHUB_WORKSPACE/bh-head"
+            check --head-repo . --head-build-root "$GITHUB_WORKSPACE/bh-head"
+          fi
+          grep -x 'affected=.*' "$RUNNER_TEMP/check.out" >> "$GITHUB_OUTPUT"
+
+      # Any failure to analyse (configure error, script error) runs BH tests.
+      - id: result
+        env:
+          ANALYZE: ${{ steps.gate.outputs.analyze }}
+          MANIFEST: ${{ steps.manifest.outputs.analyze }}
+          OUTCOME: ${{ steps.analyze.outcome }}
+          AFFECTED: ${{ steps.analyze.outputs.affected }}
+        run: |
+          if [ "$ANALYZE" = "true" ] && [ "$MANIFEST" = "true" ] && [ "$OUTCOME" = "success" ] && [ "$AFFECTED" = "false" ]; then
+            echo "affected=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "affected=true" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
   hardware-smoke-test:
     name: BH Hardware Smoke Test on ${{ matrix.config.board }}
-    if: github.event_name != 'schedule'
-    needs: [gen-config]
+    if: github.event_name != 'schedule' && needs.detect-changes.outputs.bh-affected == 'true'
+    needs: [gen-config, detect-changes]
     env:
       ASIC_ID: 0
     strategy:
@@ -153,8 +251,8 @@ jobs:
 
   smoke-e2e-test:
     name: BH Smoke E2E Test on ${{ matrix.config.board }}
-    if: github.event_name != 'schedule'
-    needs: [gen-config]
+    if: github.event_name != 'schedule' && needs.detect-changes.outputs.bh-affected == 'true'
+    needs: [gen-config, detect-changes]
     strategy:
       fail-fast: false
       matrix:
@@ -299,3 +397,21 @@ jobs:
             tt-zephyr-platforms/wh_e2e_results.xml
             tt-zephyr-platforms/**/*.log
             tt-zephyr-platforms/**/pytest_cache/
+
+  # Single required status check for Blackhole hardware tests. Matrix jobs
+  # skipped with a job-level `if:` report under their unexpanded names, so
+  # per-board checks cannot be required. This job always runs and passes when
+  # the BH jobs either succeeded or were legitimately skipped.
+  bh-gate:
+    name: BH Hardware Gate
+    if: ${{ always() }}
+    needs: [detect-changes, hardware-smoke-test, smoke-e2e-test]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "needs results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) echo "BH checks failed"; exit 1 ;;
+          esac
