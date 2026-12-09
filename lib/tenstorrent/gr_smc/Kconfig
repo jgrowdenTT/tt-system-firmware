@@ -31,3 +31,5 @@ module-str = Grendel SMC log bridge
 source "subsys/logging/Kconfig.template.log_config"
 
 endif # TT_GR_SMC_LOG_BRIDGE
+
+# BH detect test: comment-only change to a Grendel-only Kconfig
