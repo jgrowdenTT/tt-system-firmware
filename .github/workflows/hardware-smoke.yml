@@ -97,10 +97,10 @@ jobs:
         with:
           app-path: tt-system-firmware
           # Configure-only job: BH images need the arm (DMC) and arc (SMC)
-          # toolchains, and nothing is compiled or flashed.
+          # toolchains, and nothing is compiled or flashed. ccache stays on:
+          # CMake's compiler probes still hit it, which saves over a minute.
           toolchains: arm-zephyr-eabi:arc-zephyr-elf
           install-rust: 'false'
-          enable-ccache: 'false'
           fetch-blobs: 'false'
 
       # The base build graph is produced by bh-graph-cache.yml on every push to

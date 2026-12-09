@@ -18,10 +18,6 @@ inputs:
     description: 'Install the Rust toolchain'
     required: false
     default: 'true'
-  enable-ccache:
-    description: 'Install and restore ccache'
-    required: false
-    default: 'true'
   fetch-blobs:
     description: 'Fetch and verify the tt-system-firmware binary blobs'
     required: false
@@ -97,7 +93,6 @@ runs:
       with:
         app-path: ${{ inputs.app-path }}
         toolchains: ${{ inputs.toolchains }}
-        enable-ccache: ${{ inputs.enable-ccache }}
 
     - name: Verify binary blobs
       if: inputs.fetch-blobs == 'true'
