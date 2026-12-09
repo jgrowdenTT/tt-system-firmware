@@ -20,6 +20,7 @@ Fails safe: anything not provably irrelevant is reported as affecting BH.
 """
 
 import argparse
+import concurrent.futures
 import fnmatch
 import json
 import os
@@ -27,6 +28,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # Boards whose hardware jobs are required checks (see .github/ci_boards.json).
@@ -71,38 +73,67 @@ def rev2board(repo, board, cluster="smc"):
     return subprocess.check_output([str(repo / "scripts/rev2board.sh"), board, cluster], text=True).strip()
 
 
+def board_commands(repo, out, board, skip_tests, jobs):
+    alt = ["--alt-config-root", str(repo / "test-conf/samples"), "--alt-config-root", str(repo / "test-conf/tests")]
+    cmds = [
+        # The firmware bundle (what build-fw.yml and the e2e tests flash).
+        ["west", "build", "-d", str(out / board), "--sysbuild", "--cmake-only", "-p",
+         "-b", rev2board(repo, board, "smc"), str(repo / "app/smc")],
+    ]
+    if not skip_tests:
+        # The tests scripts/ci/run-smoke.sh runs on hardware: twister selects
+        # them (tags, platform filters, test-conf overrides) and, with
+        # --cmake-only, configures each one without compiling.
+        for cluster, tag, roots in (
+            ("smc", "smoke", ["tests", "samples"]),
+            ("dmc", "smoke", ["tests", "samples"]),
+            ("dmc", "e2e", ["app"]),
+        ):
+            tw = ["west", "twister", "-p", rev2board(repo, board, cluster), "--tag", tag,
+                  "--cmake-only", "-j", str(jobs),
+                  "--outdir", str(out / f"{board}-twister-{cluster}-{tag}")] + alt
+            for r in roots:
+                tw += ["-T", str(repo / r)]
+            cmds.append(tw)
+    return cmds
+
+
+def configure_board(repo, out, board, skip_tests, jobs):
+    """Configure one board; returns (board, seconds, ok). Output goes to <out>/<board>.log."""
+    start = time.monotonic()
+    ok = True
+    with open(out / f"{board}.log", "w") as log:
+        for cmd in board_commands(repo, out, board, skip_tests, jobs):
+            log.write("+ " + " ".join(cmd) + "\n")
+            log.flush()
+            rc = subprocess.call(cmd, cwd=repo, stdout=log, stderr=subprocess.STDOUT)
+            # twister exits non-zero when it selects nothing; only the sysbuild must succeed.
+            if rc and cmd[1] == "build":
+                ok = False
+                break
+    return board, time.monotonic() - start, ok
+
+
 def configure(args):
     repo = Path(args.repo).resolve()
     out = Path(args.out).resolve()
-    alt = ["--alt-config-root", str(repo / "test-conf/samples"), "--alt-config-root", str(repo / "test-conf/tests")]
-    for board in args.boards:
-        bdir = out / board
-        cmds = [
-            # The firmware bundle (what build-fw.yml and the e2e tests flash).
-            ["west", "build", "-d", str(bdir), "--sysbuild", "--cmake-only", "-p",
-             "-b", rev2board(repo, board, "smc"), str(repo / "app/smc")],
-        ]
-        if not args.skip_tests:
-            # The tests scripts/ci/run-smoke.sh runs on hardware: twister selects
-            # them (tags, platform filters, test-conf overrides) and, with
-            # --cmake-only, configures each one without compiling.
-            for cluster, tags, roots in (
-                ("smc", "smoke", ["tests", "samples"]),
-                ("dmc", "smoke", ["tests", "samples"]),
-                ("dmc", "e2e", ["app"]),
-            ):
-                tw = ["west", "twister", "-p", rev2board(repo, board, cluster), "--tag", tags,
-                      "--cmake-only", "-j", str(os.cpu_count() or 4),
-                      "--outdir", str(out / f"{board}-twister-{cluster}-{tags}")] + alt
-                for r in roots:
-                    tw += ["-T", str(repo / r)]
-                cmds.append(tw)
-        for cmd in cmds:
-            print("+", " ".join(cmd), file=sys.stderr)
-            # twister exits non-zero when it selects nothing; that is not an error here.
-            rc = subprocess.call(cmd, cwd=repo)
-            if rc and cmd[1] == "build":
-                sys.exit(rc)
+    out.mkdir(parents=True, exist_ok=True)
+    # Boards are independent, so configure them concurrently. Split the CPUs
+    # between the twister runs so they do not oversubscribe the machine.
+    jobs = max(2, (os.cpu_count() or 4) // len(args.boards))
+    start = time.monotonic()
+    failed = False
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(args.boards)) as ex:
+        futs = [ex.submit(configure_board, repo, out, b, args.skip_tests, jobs) for b in args.boards]
+        for f in concurrent.futures.as_completed(futs):
+            board, secs, ok = f.result()
+            print(f"configured {board}: {'ok' if ok else 'FAILED'} in {secs:.0f}s", file=sys.stderr)
+            if not ok:
+                failed = True
+                tail = (out / f"{board}.log").read_text(errors="replace").splitlines()[-40:]
+                print("\n".join(tail), file=sys.stderr)
+    print(f"configure total: {time.monotonic() - start:.0f}s", file=sys.stderr)
+    return 1 if failed else 0
 
 
 def ninja_unescape(s):
@@ -278,14 +309,43 @@ def normalized(text, mapping):
     return text
 
 
+def explain_diff(ta, tb, limit=12):
+    """Short description of how two normalized texts differ (token level for long lines)."""
+    la, lb = ta.splitlines(), tb.splitlines()
+    out = []
+    if len(la) != len(lb):
+        out.append(f"line count {len(la)} vs {len(lb)}")
+    for x, y in zip(la, lb):
+        if x == y:
+            continue
+        tx, ty = x.split(), y.split()
+        if len(tx) == len(ty) and len(x) > 200:
+            for p, q in zip(tx, ty):
+                if p != q:
+                    out.append(f"  {p[:160]}  ->  {q[:160]}")
+        else:
+            out.append(f"  - {x[:200]}")
+            out.append(f"  + {y[:200]}")
+        if len(out) >= limit:
+            break
+    return "\n".join(out[:limit])
+
+
 def resolved_differs(base_repo, base_root, head_repo, head_root, verbose=False):
-    """Compare resolved configuration of every BH image between base and head."""
+    """Compare resolved configuration of every BH image between base and head.
+
+    Returns None if identical, else a description of the first difference.
+    """
+    # Paths must be absolute: a relative "." would match every dot in the text.
+    base_repo, base_root, head_repo, head_root = (Path(x).resolve() for x in (base_repo, base_root, head_repo, head_root))
     # Longest paths first so the workspace root does not shadow the others.
     # Both workspace roots are mapped on both sides: shared checkouts (modules,
     # bootloader) can be referenced through either workspace.
     parents = [(str(Path(base_repo).parent), "<W>"), (str(Path(head_repo).parent), "<W>")]
-    mapping_b = [(str(base_root), "<B>"), (str(base_repo), "<R>")] + parents
-    mapping_h = [(str(head_root), "<B>"), (str(head_repo), "<R>")] + parents
+    # Some generated files (twister devicetrees) spell the build dir relative to
+    # the workspace, so map the bare directory names too.
+    mapping_b = [(str(base_root), "<B>"), (str(base_repo), "<R>"), (base_root.name + "/", "<B>/")] + parents
+    mapping_h = [(str(head_root), "<B>"), (str(head_repo), "<R>"), (head_root.name + "/", "<B>/")] + parents
     names = ["build.ninja", "zephyr/.config", "zephyr/zephyr.dts", "compile_commands.json"]
     for ninja in sorted(Path(base_root).rglob("build.ninja")):
         rel = ninja.parent.relative_to(base_root)
@@ -298,21 +358,46 @@ def resolved_differs(base_repo, base_root, head_repo, head_root, verbose=False):
             ta, tb = a.read_text(errors="replace"), b.read_text(errors="replace")
             if n == "build.ninja":
                 ta, tb = drop_rerun_lines(ta), drop_rerun_lines(tb)
-            if normalized(ta, mapping_b) != normalized(tb, mapping_h):
-                return f"{rel}/{n} differs"
+            ta, tb = normalized(ta, mapping_b), normalized(tb, mapping_h)
+            if ta != tb:
+                return f"{rel}/{n} differs:\n{explain_diff(ta, tb)}"
     return None
+
+
+def changed_files(args, repo):
+    if args.changed_file:
+        return Path(args.changed_file).read_text().split()
+    return subprocess.check_output(
+        ["git", "diff", "--name-only", "--no-renames", f"{args.base}...{args.head}"],
+        cwd=repo,
+        text=True,
+    ).split()
+
+
+def quick(args):
+    """Decide from file names alone, without any build graph, when possible.
+
+    decision=false: every changed file is ignorable (docs).
+    decision=true:  some changed file always matters (west.yml, harness, CI).
+    decision=unknown: needs the build-graph analysis.
+    """
+    changed = changed_files(args, Path(args.repo).resolve())
+    if not changed:
+        decision = "unknown"
+    elif any(match_any(p, ALWAYS) and not match_any(p, IGNORE) for p in changed):
+        decision = "true"
+    elif all(match_any(p, IGNORE) for p in changed):
+        decision = "false"
+    else:
+        decision = "unknown"
+    print(f"{len(changed)} changed files -> {decision}", file=sys.stderr)
+    print(f"decision={decision}")
+    return 0
 
 
 def check(args):
     repo = Path(args.repo).resolve()
-    if args.changed_file:
-        changed = Path(args.changed_file).read_text().split()
-    else:
-        changed = subprocess.check_output(
-            ["git", "diff", "--name-only", "--no-renames", f"{args.base}...{args.head}"],
-            cwd=repo,
-            text=True,
-        ).split()
+    changed = changed_files(args, repo)
     files, sources, inc_dirs = collect_inputs(repo, args.build_root)
     headers = header_closure(repo, sources, inc_dirs)
     zephyr_base = args.zephyr_base or str(repo.parent / "zephyr")
@@ -370,6 +455,13 @@ def main():
     k.add_argument("--changed-file", help="file with one changed path per line (overrides git diff)")
     k.add_argument("-v", "--verbose", action="store_true")
     k.set_defaults(fn=check)
+
+    q = sub.add_parser("quick", help="decide from file names alone when possible")
+    q.add_argument("--repo", default=".")
+    q.add_argument("--base", default="origin/main")
+    q.add_argument("--head", default="HEAD")
+    q.add_argument("--changed-file")
+    q.set_defaults(fn=quick)
 
     args = ap.parse_args()
     sys.exit(args.fn(args))

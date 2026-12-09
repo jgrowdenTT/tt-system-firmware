@@ -80,35 +80,33 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
-      # A manifest change can alter every module, so the base build graph is
-      # not comparable. Run BH without analysing.
-      - id: manifest
+      # Decide from file names alone when possible: docs-only changes skip BH,
+      # and west.yml / test harness / CI changes run BH, without any Zephyr
+      # setup. Only the remaining changes need the build-graph analysis.
+      - id: quick
         if: steps.gate.outputs.analyze == 'true'
-        working-directory: tt-system-firmware
         run: |
-          if git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -qx 'west.yml'; then
-            echo "west.yml changed; BH tests required"
-            echo "analyze=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "analyze=true" >> "$GITHUB_OUTPUT"
-          fi
+          python3 tt-system-firmware/scripts/ci/bh_affected.py quick \
+            --repo tt-system-firmware --base "$BASE_SHA" --head "$HEAD_SHA" \
+            | tee -a "$GITHUB_OUTPUT"
 
       - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
-        if: steps.gate.outputs.analyze == 'true' && steps.manifest.outputs.analyze == 'true'
+        if: steps.quick.outputs.decision == 'unknown'
         with:
           app-path: tt-system-firmware
 
-      # The base build graph only depends on the base commit and the script, so
-      # it is shared by every PR opened against the same main commit.
+      # The base build graph is produced by bh-graph-cache.yml on every push to
+      # main (PRs can only restore caches from their base branch, not from
+      # other PRs). Without a hit it is configured here, which is much slower.
       - id: base-cache
-        if: steps.gate.outputs.analyze == 'true' && steps.manifest.outputs.analyze == 'true'
-        uses: actions/cache@v4
+        if: steps.quick.outputs.decision == 'unknown'
+        uses: actions/cache/restore@v4
         with:
           path: bh-base
           key: bh-base-${{ github.event.pull_request.base.sha }}-${{ hashFiles('tt-system-firmware/scripts/ci/bh_affected.py') }}
 
       - id: analyze
-        if: steps.gate.outputs.analyze == 'true' && steps.manifest.outputs.analyze == 'true'
+        if: steps.quick.outputs.decision == 'unknown'
         continue-on-error: true
         shell: bash
         run: |
@@ -120,6 +118,7 @@ jobs:
           SCRIPT="$RUNNER_TEMP/bh_affected.py"
 
           if [ "${{ steps.base-cache.outputs.cache-hit }}" != "true" ]; then
+            echo "::warning::BH base graph not cached for $BASE_SHA; configuring it now"
             git checkout --detach "$BASE_SHA"
             python3 "$SCRIPT" configure --repo . --out "$GITHUB_WORKSPACE/bh-base"
             git checkout --detach "$HEAD_SHA"
@@ -142,16 +141,21 @@ jobs:
       - id: result
         env:
           ANALYZE: ${{ steps.gate.outputs.analyze }}
-          MANIFEST: ${{ steps.manifest.outputs.analyze }}
+          QUICK: ${{ steps.quick.outputs.decision }}
           OUTCOME: ${{ steps.analyze.outcome }}
           AFFECTED: ${{ steps.analyze.outputs.affected }}
         run: |
-          if [ "$ANALYZE" = "true" ] && [ "$MANIFEST" = "true" ] && [ "$OUTCOME" = "success" ] && [ "$AFFECTED" = "false" ]; then
-            echo "affected=false" >> "$GITHUB_OUTPUT"
+          if [ "$ANALYZE" != "true" ]; then
+            result=true
+          elif [ "$QUICK" = "false" ]; then
+            result=false
+          elif [ "$QUICK" = "unknown" ] && [ "$OUTCOME" = "success" ] && [ "$AFFECTED" = "false" ]; then
+            result=false
           else
-            echo "affected=true" >> "$GITHUB_OUTPUT"
+            result=true
           fi
-          cat "$GITHUB_OUTPUT"
+          echo "affected=$result" >> "$GITHUB_OUTPUT"
+          echo "bh-affected=$result (analyze=$ANALYZE quick=$QUICK analyze-outcome=$OUTCOME)"
 
   hardware-smoke-test:
     name: BH Hardware Smoke Test on ${{ matrix.config.board }}
