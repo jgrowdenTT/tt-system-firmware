@@ -46,3 +46,4 @@ This repository contains multiple licenses for different components:
 - **Binary artifacts**: [TT Blob Software License Agreement](zephyr/blobs/license.txt) (Proprietary)
 
 For the full license text and copyright information, please see the [NOTICE](NOTICE) file.
+
