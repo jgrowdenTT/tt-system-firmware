@@ -26,3 +26,10 @@ properties:
     required: true
     description: |
       Phandle to the reference clock.
+
+  clock-frequency:
+    type: int
+    description: |
+      Rate in Hz to program on output 0 at PRE_KERNEL_1. Its consumer is then moved from the
+      reference clock onto the CGM. Nothing is done when output 0 already runs at this rate from
+      the CGM, for example because an earlier boot stage programmed it.
