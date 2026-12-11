@@ -3,9 +3,12 @@ common:
     - smoke
     - drivers
     - clock_control
+  platform_allow:
+    - tt_mimir/tt_mimir/smc
+    - tt_mmk/tt_keraunos/smc
+    - tt_mmk/tt_mimir/smc
+    - tt_qsr1a1/tt_keraunos/smc
+    - tt_qsr1a1/tt_mimir/smc
+    - tt_qsr1a1/tt_quasar/smc
 tests:
-  drivers.clock_control.grendel_smc.basic:
-    platform_allow:
-      - tt_mimir/tt_mimir/smc
-    extra_args:
-      - "platform:tt_mimir/tt_mimir/smc:DTC_OVERLAY_FILE=app.overlay"
+  drivers.clock_control.grendel_smc.basic: {}
