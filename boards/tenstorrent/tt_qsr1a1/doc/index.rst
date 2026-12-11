@@ -87,4 +87,5 @@ such as ``keraunos_vuart_console`` can locate it.
 System Clock
 ************
 
-The CLINT timebase is 1MHz, yielding a rate of 1,000,000 ticks per second.
+The CLINT timebase is 800kHz (one tick per 1000 cycles of the 800MHz SMC clock), yielding a
+rate of 800,000 ticks per second.

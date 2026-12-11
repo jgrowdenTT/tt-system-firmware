@@ -7,7 +7,7 @@ config SYS_CLOCK_TICKS_PER_SEC
 	default 1000
 
 config SYS_CLOCK_HW_CYCLES_PER_SEC
-	default 1000000
+	default 800000
 
 if LOG
 
