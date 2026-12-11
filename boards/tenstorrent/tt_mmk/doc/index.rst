@@ -57,4 +57,5 @@ System Clock
 ************
 
 The peripheral bus clock is configured to run at 1.5GHz. The CLINT timebase is
-1MHz, yielding a rate of 1,000,000 ticks per second.
+800kHz (one tick per 1000 cycles of the 800MHz SMC clock), yielding a rate of
+800,000 ticks per second.

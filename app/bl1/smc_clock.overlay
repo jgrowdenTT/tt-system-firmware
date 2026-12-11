@@ -1,0 +1,13 @@
+/*
+ * Copyright (c) 2026 Tenstorrent AI ULC
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* BL1 is the first Zephyr stage on a secondary Keraunos, Mimir or Quasar. The ROM leaves the SMC
+ * on the 100 MHz refclk (Mimir only programs it when the BL0_PLLCLK strap is set), so BL1 brings it
+ * to 800 MHz before the system timer starts. The driver skips this when the SMC is already there.
+ */
+&cgm0 {
+	clock-frequency = <800000000>;
+};

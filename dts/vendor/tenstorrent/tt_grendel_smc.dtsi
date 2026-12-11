@@ -18,12 +18,18 @@
 			clock-frequency = <1500000000>;
 			compatible = "fixed-clock";
 		};
+
+		smc_refclk: smc_refclk {
+			#clock-cells = <0>;
+			clock-frequency = <100000000>;
+			compatible = "fixed-clock";
+		};
 	};
 
 	cpus: cpus {
 		#address-cells = <1>;
 		#size-cells = <0>;
-		timebase-frequency = <1000000>;
+		timebase-frequency = <800000>;
 
 		cpu@0 {
 			clock-frequency = <0>;
@@ -292,6 +298,15 @@
 			compatible = "sifive,rom0";
 			reg = <0x0 0xc0040000 0x0 0x8000>;
 			reg-names = "mem";
+		};
+
+		/* SMC core clock (output 0). mtime counts once per 1000 SMC clocks. */
+		cgm0: clock-controller@c0003100 {
+			compatible = "tenstorrent,grendel-clock-control";
+			reg = <0x0 0xc0003100 0x0 0x100>;
+			clocks = <&smc_refclk>;
+			#clock-cells = <0>;
+			status = "okay";
 		};
 
 		wdt0: wdt@c0000000 {

@@ -14,6 +14,13 @@
 	init-metadata;
 };
 
+/* The ROM leaves the Keraunos SMC on the 100 MHz refclk. BL0P5 is the first stage to run there,
+ * so it brings the SMC to 800 MHz before the system timer starts.
+ */
+&cgm0 {
+	clock-frequency = <800000000>;
+};
+
 /* Not used by BUN2/BL0P5; disables the I3C bus the remoteproc driver depends on */
 &i3c1 {
 	status = "disabled";
