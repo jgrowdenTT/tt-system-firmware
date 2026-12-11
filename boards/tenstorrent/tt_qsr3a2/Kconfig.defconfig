@@ -7,7 +7,7 @@ config SYS_CLOCK_TICKS_PER_SEC
 	default 1000
 
 config SYS_CLOCK_HW_CYCLES_PER_SEC
-	default 1000000
+	default 800000
 
 # QSR3.A2 chains Quasars (q0 -> q1 -> q2): a die's upstream links train only once the die above
 # has trained its own and started its downstream tiles, one D2D FW load at a time (12 on q1).
