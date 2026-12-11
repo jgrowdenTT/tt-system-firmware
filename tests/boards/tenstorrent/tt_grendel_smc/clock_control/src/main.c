@@ -12,24 +12,53 @@
 
 #define CGM_OUTPUT(n) ((clock_control_subsys_t)(uintptr_t)(n))
 
+/* Rate that the boot stages leave the SMC on, restored after the suites move it. */
+#define SMC_CLK_RATE DT_PROP(DT_NODELABEL(cgm0), clock_frequency)
+
 #define CGM_NUM_OUTPUTS 4
 
 /* Invalid output index for negative testing */
 #define CGM_OUTPUT_INVALID CGM_OUTPUT(CGM_NUM_OUTPUTS + 1)
 
+/*
+ * Only output 0 (the SMC core clock) is exercised: the outputs share one DCO, and turning on
+ * outputs 1-3 at their reset postdiv would hand their consumers the undivided DCO clock.
+ */
 static void clock_control_rate_before(void *fixture)
 {
 	ARG_UNUSED(fixture);
 
 	const struct device *cgm = DEVICE_DT_GET(DT_NODELABEL(cgm0));
+	int ret;
 
 	zassert_true(device_is_ready(cgm));
 
-	for (uint8_t output = 0; output < CGM_NUM_OUTPUTS; output++) {
-		int ret = clock_control_on(cgm, CGM_OUTPUT(output));
+	ret = clock_control_on(cgm, CGM_OUTPUT(0));
+	zassert_ok(ret, "clock_control_on for output 0 failed with %d", ret);
+}
 
-		zassert_ok(ret, "clock_control_on for output %u failed with %d", output, ret);
-	}
+static void restore_smc_clock(void *fixture)
+{
+	ARG_UNUSED(fixture);
+
+	const struct device *cgm = DEVICE_DT_GET(DT_NODELABEL(cgm0));
+	uint32_t rate;
+
+	zassert_ok(clock_control_set_rate(cgm, CGM_OUTPUT(0),
+					  (clock_control_subsys_rate_t)(uintptr_t)SMC_CLK_RATE));
+	zassert_ok(clock_control_on(cgm, CGM_OUTPUT(0)));
+	zassert_ok(clock_control_get_rate(cgm, CGM_OUTPUT(0), &rate));
+	zassert_equal(rate, SMC_CLK_RATE, "SMC clock left at %u Hz", rate);
+}
+
+ZTEST(clock_control_rate, test_boot_rate)
+{
+	const struct device *cgm = DEVICE_DT_GET(DT_NODELABEL(cgm0));
+	uint32_t rate;
+
+	/* The driver programmed clock-frequency at PRE_KERNEL_1 and moved the SMC onto it. */
+	zassert_ok(clock_control_get_rate(cgm, CGM_OUTPUT(0), &rate));
+	zassert_equal(rate, SMC_CLK_RATE, "Expected %u Hz but got %u Hz", SMC_CLK_RATE, rate);
 }
 
 ZTEST(clock_control_rate, test_get_rate_invalid_output_fails)
@@ -72,8 +101,7 @@ ZTEST(clock_control_rate, test_set_rate_zero_fails)
 	const struct device *cgm = DEVICE_DT_GET(DT_NODELABEL(cgm0));
 	int ret;
 
-	ret = clock_control_set_rate(cgm, CGM_OUTPUT(0),
-				     (clock_control_subsys_rate_t)(uintptr_t)0);
+	ret = clock_control_set_rate(cgm, CGM_OUTPUT(0), (clock_control_subsys_rate_t)(uintptr_t)0);
 	zassert_equal(ret, -EINVAL, "Expected -EINVAL for zero rate, got %d", ret);
 }
 
@@ -87,7 +115,7 @@ ZTEST(clock_control_rate, test_set_rate_invalid_output_fails)
 	zassert_equal(ret, -EINVAL, "Expected -EINVAL for invalid output, got %d", ret);
 }
 
-ZTEST_SUITE(clock_control_rate, NULL, NULL, clock_control_rate_before, NULL, NULL);
+ZTEST_SUITE(clock_control_rate, NULL, NULL, clock_control_rate_before, NULL, restore_smc_clock);
 
 ZTEST(clock_control_on_off, test_off_output0)
 {
@@ -101,6 +129,13 @@ ZTEST(clock_control_on_off, test_off_output0)
 
 	ret = clock_control_off(cgm, CGM_OUTPUT(0));
 	zassert_ok(ret, "clock_control_off for output 0 failed with %d", ret);
+
+	/* Off hands the SMC back to refclk. */
+	uint32_t rate;
+
+	zassert_ok(clock_control_get_rate(cgm, CGM_OUTPUT(0), &rate));
+	zassert_equal(rate, DT_PROP(DT_CLOCKS_CTLR(DT_NODELABEL(cgm0)), clock_frequency),
+		      "Expected refclk after off but got %u Hz", rate);
 }
 
-ZTEST_SUITE(clock_control_on_off, NULL, NULL, NULL, NULL, NULL);
+ZTEST_SUITE(clock_control_on_off, NULL, NULL, NULL, NULL, restore_smc_clock);
