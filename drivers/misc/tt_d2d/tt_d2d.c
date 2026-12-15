@@ -100,7 +100,16 @@ BUILD_ASSERT(D2D_MEMORY_BASE == TT_D2D_SRAM_OFFSET,
 /* Anything at or past the configuration block would be overwritten by it. */
 #define TT_D2D_IMAGE_MAX TT_D2D_CFG_OFFSET
 
-#define TT_D2D_PROGRESS_CODE_OFFSET ((uint32_t)(DMEM_PROGRESS_CODE_REG - D2D_MEMORY_BASE))
+/*
+ * The D2D firmware reports its stage in gTestProgressCodeRegister at SRAM
+ * +0xFF60 (chippy a25a51c3e onwards); DMEM_PROGRESS_CODE_REG (+0xFFD0) is
+ * now its message data port. Drops cut before that change lack the name.
+ */
+#ifndef TEST_PROGRESS_CODE_REG
+#define TEST_PROGRESS_CODE_REG (D2D_MEMORY_BASE + 0x0000FF60)
+#endif
+
+#define TT_D2D_PROGRESS_CODE_OFFSET ((uint32_t)(TEST_PROGRESS_CODE_REG - D2D_MEMORY_BASE))
 
 #define TT_D2D_SRAM_USED_END (TT_D2D_PROGRESS_CODE_OFFSET + sizeof(uint32_t))
 
