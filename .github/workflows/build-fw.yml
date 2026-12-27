@@ -81,6 +81,7 @@ jobs:
         with:
           app-path: tt-system-firmware
           install-ipmitool: 'false'
+          ccache-key: build-${{ matrix.board }}
 
       # Fetch tags from repositories in manifest. Needed so that
       # git describe functions correctly when creating a build.
@@ -119,6 +120,10 @@ jobs:
             -b $BOARD \
             tt-system-firmware/app/smc \
             $EXTRA_ARGS
+
+      - name: Show ccache statistics
+        shell: bash
+        run: ccache --show-stats
 
       - name: Verify firmware signature
         shell: bash
@@ -235,6 +240,7 @@ jobs:
         with:
           app-path: tt-system-firmware
           install-ipmitool: 'false'
+          ccache-key: build-assembly-test-${{ matrix.board }}
 
       - name: Generate BOARD
         # FIXME: use board revisions from boards.json and filter those that support assembly tests
@@ -361,6 +367,7 @@ jobs:
       - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
         with:
           app-path: tt-system-firmware
+          ccache-key: build-${{ matrix.board }}
 
       # Fetch tags from repositories in manifest. Needed so that
       # git describe functions correctly when creating a build.
@@ -475,6 +482,7 @@ jobs:
       - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
         with:
           app-path: tt-system-firmware
+          ccache-key: build-recovery
 
       - name: Get the firmware signing key
         id: vault
@@ -568,6 +576,7 @@ jobs:
       - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
         with:
           app-path: tt-system-firmware
+          ccache-key: build-assembly-test-${{ matrix.board }}
 
       - name: Generate BOARD
         # FIXME: use board revisions from boards.json and filter those that support assembly tests
@@ -711,6 +720,7 @@ jobs:
         with:
           app-path: tt-system-firmware
           install-ipmitool: 'false'
+          use-ccache: 'false'
 
       - name: Build preflash firmware
         shell: bash
@@ -894,6 +904,9 @@ jobs:
         with:
           app-path: tt-system-firmware
           install-ipmitool: 'false'
+          # app.tracing builds a full firmware bundle: 250 MB of cache per board.
+          use-ccache: ${{ matrix.test != 'app.tracing' }}
+          ccache-key: smc-build-only-tests-${{ matrix.board }}-${{ matrix.test }}
 
       - name: Generate BOARD
         working-directory: tt-system-firmware
@@ -956,6 +969,7 @@ jobs:
         with:
           app-path: tt-system-firmware
           install-ipmitool: 'false'
+          ccache-key: dmc-build-only-tests-${{ matrix.test }}
 
       - name: Build DMC Build Only Tests
         shell: bash
