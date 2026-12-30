@@ -67,7 +67,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     needs: genboards
     strategy:
       fail-fast: false
@@ -158,7 +158,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -219,7 +219,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     strategy:
       fail-fast: false
       matrix:
@@ -699,7 +699,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     strategy:
       matrix:
         board_rev: [p150a, p300a]
@@ -808,7 +808,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     name: Build Blackhole Flash Loader Module
     steps:
       - uses: actions/checkout@v4
@@ -874,7 +874,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     needs: discover-smc-tests
     strategy:
       fail-fast: false
@@ -940,7 +940,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     needs: discover-dmc-tests
     strategy:
       fail-fast: false
@@ -995,7 +995,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1035,7 +1035,7 @@ jobs:
     # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
     # not depend on apt mirrors or reinstall the toolchain on every run
     container:
-      image: ghcr.io/tenstorrent/tt-system-firmware/ci-image:v19.18.0
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     steps:
       - uses: actions/checkout@v4
         with:
