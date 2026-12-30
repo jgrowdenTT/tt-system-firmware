@@ -24,7 +24,7 @@ jobs:
   build-ci-image:
     runs-on: ubuntu-latest
     env:
-      IMAGE_NAME: ${{ github.repository }}/ci-image
+      IMAGE_NAME: ${{ github.repository }}/ci-image-zstd
     # Sets the permissions granted to the `GITHUB_TOKEN` for the actions in this job.
     permissions:
       contents: read
