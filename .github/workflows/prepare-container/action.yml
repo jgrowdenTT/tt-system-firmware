@@ -131,7 +131,7 @@ runs:
         echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
 
     - name: Restore ccache, and save it at the end of the job
-      if: inputs.use-ccache == 'true' && github.ref == 'refs/heads/main'
+      if: inputs.use-ccache == 'true'
       uses: actions/cache@v4
       with:
         path: ${{ github.workspace }}/.ccache
@@ -139,7 +139,7 @@ runs:
         restore-keys: ccache-${{ inputs.ccache-key || github.job }}-
 
     - name: Restore ccache
-      if: inputs.use-ccache == 'true' && github.ref != 'refs/heads/main'
+      if: false
       uses: actions/cache/restore@v4
       with:
         path: ${{ github.workspace }}/.ccache
