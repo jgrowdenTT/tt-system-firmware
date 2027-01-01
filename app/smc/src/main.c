@@ -5,6 +5,8 @@
 
 #include "timer.h"
 
+/* DNM: ccache measurement */
+
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/drivers/watchdog.h>

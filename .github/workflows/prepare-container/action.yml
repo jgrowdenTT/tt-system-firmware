@@ -12,6 +12,22 @@ inputs:
     description: 'Version of tt-kmd to use. Leave empty to skip loading tt-kmd (e.g. no Tenstorrent card attached)'
     required: false
     default: ''
+  install-ipmitool:
+    description: 'Install ipmitool with apt (only needed by jobs that power-cycle a host over IPMI)'
+    required: false
+    default: 'true'
+  use-ccache:
+    description: |
+      Compile with ccache. Turn off for large builds that are not worth the
+      cache storage they need.
+    required: false
+    default: 'true'
+  ccache-key:
+    description: |
+      Name of the compiler cache to use. Jobs that compile different things
+      (e.g. one per board) should each use their own. Defaults to the job ID.
+    required: false
+    default: ''
 
 runs:
   using: composite
@@ -70,6 +86,7 @@ runs:
           "${{ inputs.kmd-version }}"
 
     - name: Install ipmitool
+      if: inputs.install-ipmitool == 'true'
       shell: bash
       run: |
         apt update && apt install -y ipmitool
@@ -104,6 +121,47 @@ runs:
         # Remove tt packages, we are getting them from vcs
         pip uninstall -y tt-flash tt-tools-common pyluwen
         west packages pip --install
+
+    # Same scheme as prepare-zephyr: only main saves the compiler cache. All
+    # other branches, pull requests and the merge queue can restore it.
+    - name: Set up ccache directory
+      if: inputs.use-ccache == 'true'
+      shell: bash
+      run: |
+        echo "CCACHE_DIR=${GITHUB_WORKSPACE}/.ccache" >> "$GITHUB_ENV"
+
+    - name: Restore ccache, and save it at the end of the job
+      if: inputs.use-ccache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ccache-${{ inputs.ccache-key || github.job }}-${{ github.sha }}
+        restore-keys: ccache-${{ inputs.ccache-key || github.job }}-
+
+    - name: Restore ccache
+      if: false
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ github.workspace }}/.ccache
+        key: ccache-${{ inputs.ccache-key || github.job }}-${{ github.sha }}
+        restore-keys: ccache-${{ inputs.ccache-key || github.job }}-
+
+    - name: Set up ccache
+      if: inputs.use-ccache == 'true'
+      shell: bash
+      run: |
+        mkdir -p "$CCACHE_DIR"
+        # See prepare-zephyr: no per-object compression, so that actions/cache
+        # (zstd, a high level) can remove the repetition between objects.
+        ccache --set-config=compression=false
+        echo "ZSTD_CLEVEL=12" >> "$GITHUB_ENV"
+        ccache --max-size=2500M
+        ccache --zero-stats
+
+    - name: Disable ccache
+      if: inputs.use-ccache != 'true'
+      shell: bash
+      run: echo "CCACHE_DISABLE=1" >> "$GITHUB_ENV"
 
     - name: Verify binary blobs
       shell: bash

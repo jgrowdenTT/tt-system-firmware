@@ -64,6 +64,10 @@ jobs:
   # build-signed owns the firmware-<board> names there.
   build:
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     needs: genboards
     strategy:
       fail-fast: false
@@ -73,9 +77,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: tt-system-firmware
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
+          ccache-key: build-${{ matrix.board }}
 
       # Fetch tags from repositories in manifest. Needed so that
       # git describe functions correctly when creating a build.
@@ -115,6 +121,10 @@ jobs:
             tt-system-firmware/app/smc \
             $EXTRA_ARGS
 
+      - name: Show ccache statistics
+        shell: bash
+        run: ccache --show-stats
+
       - name: Verify firmware signature
         shell: bash
         run: |
@@ -150,13 +160,18 @@ jobs:
   build-recovery:
     if: ${{ !inputs.sign }}
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     steps:
       - uses: actions/checkout@v4
         with:
           path: tt-system-firmware
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
 
       - name: Build recovery firmware
         shell: bash
@@ -206,6 +221,10 @@ jobs:
   build-assembly-test:
     if: ${{ !inputs.sign }}
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     strategy:
       fail-fast: false
       matrix:
@@ -217,9 +236,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: tt-system-firmware
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
+          ccache-key: build-assembly-test-${{ matrix.board }}
 
       - name: Generate BOARD
         # FIXME: use board revisions from boards.json and filter those that support assembly tests
@@ -346,6 +367,7 @@ jobs:
       - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
         with:
           app-path: tt-system-firmware
+          ccache-key: build-${{ matrix.board }}
 
       # Fetch tags from repositories in manifest. Needed so that
       # git describe functions correctly when creating a build.
@@ -460,6 +482,7 @@ jobs:
       - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
         with:
           app-path: tt-system-firmware
+          ccache-key: build-recovery
 
       - name: Get the firmware signing key
         id: vault
@@ -553,6 +576,7 @@ jobs:
       - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
         with:
           app-path: tt-system-firmware
+          ccache-key: build-assembly-test-${{ matrix.board }}
 
       - name: Generate BOARD
         # FIXME: use board revisions from boards.json and filter those that support assembly tests
@@ -681,6 +705,10 @@ jobs:
 
   build-preflash:
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     strategy:
       matrix:
         board_rev: [p150a, p300a]
@@ -688,9 +716,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: tt-system-firmware
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
+          use-ccache: 'false'
 
       - name: Build preflash firmware
         shell: bash
@@ -785,14 +815,19 @@ jobs:
 
   build-bh-flm:
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     name: Build Blackhole Flash Loader Module
     steps:
       - uses: actions/checkout@v4
         with:
           path: tt-system-firmware
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
       - name: Build Flash Loader Module
         working-directory: ./tt-system-firmware/scripts/tooling/blackhole_recovery/data/bh_flm
         shell: bash
@@ -846,6 +881,10 @@ jobs:
 
   smc-build-only-tests:
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     needs: discover-smc-tests
     strategy:
       fail-fast: false
@@ -861,9 +900,13 @@ jobs:
         with:
           path: tt-system-firmware
 
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
+          # app.tracing builds a full firmware bundle: 250 MB of cache per board.
+          use-ccache: ${{ matrix.test != 'app.tracing' }}
+          ccache-key: smc-build-only-tests-${{ matrix.board }}-${{ matrix.test }}
 
       - name: Generate BOARD
         working-directory: tt-system-firmware
@@ -907,6 +950,10 @@ jobs:
 
   dmc-build-only-tests:
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     needs: discover-dmc-tests
     strategy:
       fail-fast: false
@@ -918,9 +965,11 @@ jobs:
         with:
           path: tt-system-firmware
 
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
+          ccache-key: dmc-build-only-tests-${{ matrix.test }}
 
       - name: Build DMC Build Only Tests
         shell: bash
@@ -957,13 +1006,18 @@ jobs:
 
   grendel-build-test:
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     steps:
       - uses: actions/checkout@v4
         with:
           path: tt-system-firmware
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
       - name: Grendel Build Test
         shell: bash
         run: |
@@ -992,13 +1046,18 @@ jobs:
 
   build-dm-test:
     runs-on: ubuntu-24.04
+    # Prebuilt image with the Zephyr SDK, apt packages and python deps, so the job does
+    # not depend on apt mirrors or reinstall the toolchain on every run
+    container:
+      image: ghcr.io/jgrowdentt/tt-system-firmware/ci-image-zstd:ci_slim_sdk
     steps:
       - uses: actions/checkout@v4
         with:
           path: tt-system-firmware
-      - uses: ./tt-system-firmware/.github/workflows/prepare-zephyr
+      - uses: ./tt-system-firmware/.github/workflows/prepare-container
         with:
           app-path: tt-system-firmware
+          install-ipmitool: 'false'
       - name: Build dm_test app
         shell: bash
         run: |

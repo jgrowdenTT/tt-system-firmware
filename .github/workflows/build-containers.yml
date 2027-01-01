@@ -24,7 +24,7 @@ jobs:
   build-ci-image:
     runs-on: ubuntu-latest
     env:
-      IMAGE_NAME: ${{ github.repository }}/ci-image
+      IMAGE_NAME: ${{ github.repository }}/ci-image-zstd
     # Sets the permissions granted to the `GITHUB_TOKEN` for the actions in this job.
     permissions:
       contents: read
@@ -63,7 +63,8 @@ jobs:
             REPO_REV=${{ github.ref_name }}
             REPO_URL=${{ github.server_url }}/${{ github.repository }}
           context: .github
-          push: true
+          # zstd layers are smaller to pull and faster to unpack than gzip
+          outputs: type=image,push=true,compression=zstd,force-compression=true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
